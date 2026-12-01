@@ -1,0 +1,147 @@
+{
+  "theme": {
+    "mode": "dark",
+    "rationale": "Medical cardiology summit poster has a deep, commanding Navy Blue base (#071228 / #0A1931), Electric Cyan accents (#00E5FF / #38BDF8), Vivid Crimson Red heart/ECG motifs (#E11D48 / #EF4444), and crisp Pure White / Chalk Silver typography. This evokes high-tech cath-lab precision, monitors, and hemodynamic mastery while staying completely faithful to the physical summit poster."
+  },
+  "brand": {
+    "event_title": "SICT National Summit 2027",
+    "subtitle": "National Summit of the Society of Invasive Cardiovascular Technologists",
+    "state_chapter": "Andhra Pradesh State Chapter, India",
+    "theme_motto": "Advancing Invasive Cath Lab Excellence, Innovation & Interventional Technology",
+    "fee": "Paid — ₹1,000",
+    "fee_amount": 1000,
+    "fee_currency": "INR",
+    "dates": "January 29 – 31, 2027",
+    "timings": "9 AM – 5 PM daily",
+    "venue": "Vijayawada, Andhra Pradesh",
+    "payment_gateway": "Razorpay"
+  },
+  "color_palette": {
+    "navy_void": "#060D1F",
+    "navy_deep": "#0A1931",
+    "navy_surface": "#0F2447",
+    "navy_card": "#132D59",
+    "navy_border": "#1E4078",
+    "crimson_red": "#E11D48",
+    "crimson_bright": "#FF2A55",
+    "cyan_electric": "#00E5FF",
+    "cyan_glow": "#38BDF8",
+    "gold_accent": "#F59E0B",
+    "text_white": "#FFFFFF",
+    "text_muted": "#94A3B8",
+    "text_subtle": "#64748B"
+  },
+  "typography": {
+    "headline_font": "Barlow Condensed, 'Chivo', 'Oswald', sans-serif",
+    "body_font": "Inter, 'Plus Jakarta Sans', system-ui, sans-serif",
+    "mono_font": "'JetBrains Mono', 'IBM Plex Mono', monospace",
+    "style_rules": {
+      "hero_title": "font-black italic uppercase tracking-tighter text-4xl sm:text-5xl lg:text-6xl text-white",
+      "eyebrow_badge": "uppercase tracking-[0.2em] text-xs sm:text-sm font-bold text-cyan-400",
+      "section_heading": "font-extrabold italic uppercase tracking-tight text-2xl sm:text-3xl lg:text-4xl text-white",
+      "card_title": "font-bold tracking-tight text-lg sm:text-xl text-white"
+    }
+  },
+  "organizer_contacts": [
+    {
+      "name": "Mr Bala A R V",
+      "phone": "+91 90595 00445",
+      "tel": "+919059500445",
+      "role": "Organizing Committee / Advisor",
+      "location": "Andhra Pradesh"
+    },
+    {
+      "name": "Mr Trivendra",
+      "phone": "+91 98856 46585",
+      "tel": "+919885646585",
+      "role": "Organizing Secretary",
+      "location": "Andhra Pradesh"
+    },
+    {
+      "name": "Mr Pavan",
+      "phone": "+91 77299 11222",
+      "tel": "+917729911222",
+      "role": "Treasurer & Registration Lead",
+      "location": "Andhra Pradesh"
+    },
+    {
+      "name": "Mr Samuel",
+      "phone": "+91 78290 09413",
+      "tel": "+917829009413",
+      "role": "Joint Secretary & Logistics",
+      "location": "Andhra Pradesh"
+    }
+  ],
+  "graphic_motifs": {
+    "recreated_svg_components": [
+      {
+        "name": "ECGHeartbeatLine",
+        "description": "Dynamic rhythmic glowing crimson red ECG waveform line spanning horizontally with pulse dot",
+        "stroke": "#FF2A55",
+        "glow": "drop-shadow-[0_0_8px_rgba(255,42,85,0.7)]"
+      },
+      {
+        "name": "StentMeshSphere",
+        "description": "Interlocking cyan geometric stent-mesh orbital globe representing coronary stent structural lattice",
+        "stroke": "#00E5FF",
+        "fill": "none"
+      },
+      {
+        "name": "HeartSwirlMotif",
+        "description": "Stylized dual-arc ribbon heart forming cardiovascular swirl in crimson red and electric cyan",
+        "gradient": "from-red-500 to-rose-600"
+      },
+      {
+        "name": "WavySwooshes",
+        "description": "Curved aerodynamic red and cyan energy bands flowing along header and footer sections"
+      }
+    ]
+  },
+  "poster_presentation": {
+    "desktop": "Prominently displayed alongside hero on desktop in a high-fidelity mock frame with zoom modal inspection",
+    "mobile": "Positioned immediately below key event details on mobile with expand and preview capabilities",
+    "built_in_poster_render": "High-fidelity Vector Poster Component replicating the original summit poster with all typographic layers, official seal, AP badge, stent globe, heart swirl, and organizer banner"
+  },
+  "key_features": [
+    "Fixed navigation with blur backdrop, SICT official badge, and Quick Register CTA",
+    "Hero Section with italic condensed typography, date badge, venue tag, and direct checkout trigger",
+    "Side-by-side / mobile-below Interactive Summit Poster Showcase with inspect modal",
+    "Live Countdown Timer to January 29, 2027 09:00 AM IST",
+    "Event Details Grid (Dates, Timings '9 AM – 5 PM daily', Venue 'Vijayawada, Andhra Pradesh', Fee '₹1,000')",
+    "Four Direct Contact Cards with one-tap dial + WhatsApp buttons for Bala A R V, Trivendra, Pavan, Samuel",
+    "Seamless 3-field Registration Form (Full Name, Email Address, 10-digit Mobile Number)",
+    "Realistic Razorpay Payment Simulation & Modal with UPI, Cards, NetBanking, and success callback",
+    "Registration Confirmation Modal/View with unique Summit Pass ID (e.g., SICT-2027-AP-XXXX), downloadable pass summary, and print receipt",
+    "Editorial Running Marquee: SOCIETY OF INVASIVE CARDIOVASCULAR TECHNOLOGISTS • VIJAYAWADA AP • JAN 29-31 2027 • ADVANCING CATH LAB EXCELLENCE"
+  ],
+  "data_testid_manifest": {
+    "nav_brand": "nav-brand-logo",
+    "nav_register_btn": "nav-register-button",
+    "hero_register_btn": "hero-register-button",
+    "hero_poster_card": "hero-poster-preview",
+    "event_date_badge": "event-details-dates",
+    "event_timing_badge": "event-details-timings",
+    "event_venue_badge": "event-details-venue",
+    "event_fee_badge": "event-details-fee",
+    "contact_card_prefix": "contact-card-",
+    "contact_call_btn_prefix": "contact-call-btn-",
+    "reg_form": "registration-form",
+    "reg_name_input": "registration-input-fullname",
+    "reg_email_input": "registration-input-email",
+    "reg_phone_input": "registration-input-phone",
+    "reg_submit_btn": "registration-submit-button",
+    "razorpay_modal": "razorpay-checkout-modal",
+    "razorpay_pay_btn": "razorpay-confirm-pay-button",
+    "confirmation_screen": "registration-confirmation-container",
+    "confirmation_pass_id": "registration-pass-id",
+    "confirmation_print_btn": "registration-print-button",
+    "confirmation_close_btn": "registration-close-button"
+  },
+  "instructions_to_main_agent": [
+    "Follow mobile-first responsive layout strictly. On mobile screens (<1024px), place the summit poster directly beneath the key event details block; on desktop (lg+), place it beside the hero content in an asymmetrical grid.",
+    "Implement the Razorpay payment flow seamlessly: form submit opens the Razorpay themed checkout modal showing ₹1,000 with mock UPI/Card processing, generating a verified SICT-2027-AP-XXXX summit delegate pass upon completion.",
+    "Include all 4 contact individuals with verified numbers (+91 90595 00445, +91 98856 46585, +91 77299 11222, +91 78290 09413) and click-to-call tel: links.",
+    "Recreate the poster graphic motifs (glowing red ECG heartbeat path, blue stent mesh globe, stylized heart swirl ribbon, and top/bottom wavy swooshes) using pure SVG and Tailwind for zero artifact scaling.",
+    "Attach all data-testid attributes specified in data_testid_manifest to ensure automated verification passes smoothly."
+  ]
+}
