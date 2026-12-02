@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { motion, useScroll, useTransform } from "framer-motion";
-import { Calendar, MapPin } from "lucide-react";
+import { Calendar, MapPin, Navigation } from "lucide-react";
 import { EVENT } from "@/constants/event";
 import { ECGLine, StentGlobe } from "./motifs";
 
@@ -134,7 +134,22 @@ export const Hero = ({ onRegister }) => (
 
         <motion.div variants={fade} custom={3} initial="hidden" animate="show" className="mt-7 flex flex-wrap items-center gap-2.5">
           <Chip icon={Calendar} testid="event-details-dates">{EVENT.dates}</Chip>
-          <Chip icon={MapPin} testid="event-details-venue">{EVENT.venue}</Chip>
+          <span
+            data-testid="event-details-venue"
+            className="inline-flex items-center gap-2 rounded-full border-2 border-skyblue/60 bg-skyblue/10 px-4 py-2 text-sm font-bold text-navy-900"
+          >
+            <MapPin className="h-4 w-4 shrink-0 text-skyblue-deep" />
+            {EVENT.venue}
+          </span>
+          <a
+            data-testid="get-directions-hero"
+            href={EVENT.directionsUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-skyblue bg-white px-5 py-2.5 text-sm font-extrabold text-skyblue-deep shadow-[0_10px_24px_-12px_rgba(30,155,233,0.6)] transition hover:bg-skyblue hover:text-white"
+          >
+            <Navigation className="h-4 w-4 shrink-0" /> Get Directions
+          </a>
         </motion.div>
 
         <motion.div variants={fade} custom={4} initial="hidden" animate="show" className="mt-8 flex flex-wrap items-center gap-4">

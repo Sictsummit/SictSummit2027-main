@@ -15,7 +15,7 @@ from dotenv import load_dotenv
 from fastapi import FastAPI, APIRouter, HTTPException
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, ValidationInfo
 from pymongo import ASCENDING, IndexModel
 
 ROOT_DIR = Path(__file__).parent
@@ -27,11 +27,46 @@ db = client[os.environ['DB_NAME']]
 
 PASS_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
 
-CATEGORY_FEES = {
-    "Cathlab Technology": 1000,
-    "Student": 1000,
-    "Industry Delegates": 2000,
+# ---------------------------------------------------------------------------
+# Pricing configuration — organizer-adjustable before launch
+# ---------------------------------------------------------------------------
+INR, USD = "INR", "USD"
+
+# GST percent applied to INR options. PROVISIONAL 18% until the organizer confirms.
+GST_RATE = float(os.environ.get('GST_RATE', '18'))
+
+# Categories provisionally eligible for the accommodation choice; organizer to confirm.
+ACCOMMODATION_ELIGIBLE = ["Cardiovascular Technologist"]
+
+FEE_RULES = {
+    "Cardiovascular Technologist": [
+        {"id": "with_accommodation", "label": "With Accommodation", "amount": 800000, "currency": INR, "enabled": True},
+        {"id": "without_accommodation", "label": "Without Accommodation", "amount": 500000, "currency": INR, "enabled": True},
+    ],
+    "Spouse": [
+        {"id": "standard", "label": None, "amount": 800000, "currency": INR, "enabled": True},
+    ],
+    "Student-Cardiovascular Technology": [
+        {"id": "standard", "label": None, "amount": 200000, "currency": INR, "enabled": True},
+    ],
+    "International Delegate": [
+        {"id": "standard", "label": None, "amount": 20000, "currency": USD, "enabled": False,
+         "reason": "USD checkout must be verified for the merchant account before this option opens."},
+    ],
+    "Industry Partner": [
+        {"id": "standard", "label": None, "amount": None, "currency": None, "enabled": False,
+         "reason": "Fee and accommodation rules for Industry Partner are awaiting confirmation from the organizer."},
+    ],
 }
+
+AREA_OPTIONS = [
+    "Coronary Interventions",
+    "Cardiac Electrophysiology",
+    "Imaging",
+    "Structural Heart Interventions",
+    "Peripheral and Neurovascular Interventions",
+    "Calcium Modifications",
+]
 
 INDEXES: dict[str, list[IndexModel]] = {
     "registrations": [
@@ -75,6 +110,41 @@ def razorpay_client():
     return razorpay.Client(auth=(key_id, key_secret))
 
 
+def options_for(category: str) -> list | None:
+    return FEE_RULES.get(category)
+
+
+def category_status(category: str) -> dict:
+    options = options_for(category)
+    if not options:
+        return {"checkout_enabled": False, "reason": "Pricing for this category has changed. Please submit the form again.", "requires_accommodation": False}
+    rule = options[0]
+    return {
+        "checkout_enabled": bool(rule["enabled"]),
+        "reason": rule.get("reason"),
+        "requires_accommodation": category in ACCOMMODATION_ELIGIBLE and len(options) > 1,
+    }
+
+
+def rule_for(category: str, accommodation: str | None) -> dict | None:
+    options = options_for(category)
+    if not options:
+        return None
+    if accommodation:
+        for o in options:
+            if o["id"] == accommodation:
+                return o
+    return options[0]
+
+
+def price_for(rule: dict) -> dict:
+    amount, currency = rule["amount"], rule["currency"]
+    if currency == USD:
+        return {"base": amount, "gst_rate": None, "gst_amount": 0, "total": amount, "currency": USD, "accommodation_label": rule["label"]}
+    gst = round(amount * GST_RATE / 100)
+    return {"base": amount, "gst_rate": GST_RATE, "gst_amount": gst, "total": amount + gst, "currency": INR, "accommodation_label": rule["label"]}
+
+
 app = FastAPI()
 api_router = APIRouter(prefix="/api")
 
@@ -88,13 +158,17 @@ class Registration(BaseModel):
     hospital: str = ""
     designation: str = ""
     category: str = ""
+    years_experience: int = 0
+    area_of_interest: str = ""
+    accommodation: str | None = None
     city: str = ""
     state: str = ""
     country: str = ""
     email: str
     mobile: str
     status: str = "pending_payment"
-    fee_inr: int = 0
+    currency: str = INR
+    fee_amount: int = 0
     payment_mode: str | None = None
     razorpay_order_id: str | None = None
     payment_id: str | None = None
@@ -109,8 +183,11 @@ class RegistrationCreate(BaseModel):
     hospital: str = Field(min_length=2, max_length=160)
     designation: str = Field(min_length=2, max_length=120)
     category: str
+    years_experience: int = Field(ge=0, le=70)
+    area_of_interest: str
+    accommodation: str | None = None
     city: str = Field(min_length=2, max_length=100)
-    state: str = Field(min_length=2, max_length=100)
+    state: str = Field(min_length=1, max_length=100)
     country: str = Field(min_length=2, max_length=100)
     email: EmailStr
     mobile: str
@@ -118,8 +195,25 @@ class RegistrationCreate(BaseModel):
     @field_validator('category')
     @classmethod
     def valid_category(cls, v: str) -> str:
-        if v not in CATEGORY_FEES:
+        if v not in FEE_RULES:
             raise ValueError('Select a valid category')
+        return v
+
+    @field_validator('area_of_interest')
+    @classmethod
+    def valid_area(cls, v: str) -> str:
+        if v not in AREA_OPTIONS:
+            raise ValueError('Select a valid area of interest')
+        return v
+
+    @field_validator('accommodation')
+    @classmethod
+    def valid_accommodation(cls, v: str | None, info: ValidationInfo) -> str | None:
+        if v is None:
+            return None
+        options = options_for(info.data.get('category') or '')
+        if not options or v not in [o["id"] for o in options]:
+            return None
         return v
 
     @field_validator('mobile')
@@ -161,14 +255,25 @@ async def root():
 
 @api_router.get("/event")
 async def event_config():
+    categories = []
+    for name in FEE_RULES:
+        status = category_status(name)
+        categories.append({
+            "name": name,
+            "requires_accommodation": status["requires_accommodation"],
+            "checkout_enabled": status["checkout_enabled"],
+            "reason": status["reason"],
+        })
     return {
         "name": "SICT National Summit 2027",
         "organizer": "Society of Invasive Cardiovascular Technologists (SICT)",
         "location": "Andhra Pradesh, India",
         "dates": "Jan 29 – 31, 2027",
-        "venue": "Vijayawada, Andhra Pradesh",
-        "currency": "INR",
+        "venue": "Fortune Murali Park, Vijayawada",
+        "currency": INR,
         "payment_mode": payment_mode(),
+        "categories": categories,
+        "area_options": AREA_OPTIONS,
     }
 
 
@@ -183,29 +288,22 @@ async def create_registration(payload: RegistrationCreate):
         reg.already_confirmed = True
         return reg
 
+    updates = payload.model_dump(exclude={"email"})
+    updates = {k: (v.strip() if isinstance(v, str) else v) for k, v in updates.items()}
+    updates["email"] = email
+    updates["updated_at"] = now_iso()
+    if updates.get("category") not in ACCOMMODATION_ELIGIBLE:
+        updates["accommodation"] = None
+
     existing = await db.registrations.find_one(
         {"email": email, "status": {"$in": ["pending_payment", "payment_failed"]}}, {"_id": 0}
     )
     if existing:
-        updates = payload.model_dump(exclude={"email"})
-        updates = {k: (v.strip() if isinstance(v, str) else v) for k, v in updates.items()}
-        updates["email"] = email
-        updates["updated_at"] = now_iso()
         await db.registrations.update_one({"id": existing["id"]}, {"$set": updates})
         existing.update(updates)
         return reg_from_doc(existing)
 
-    reg = Registration(
-        full_name=payload.full_name.strip(),
-        hospital=payload.hospital.strip(),
-        designation=payload.designation.strip(),
-        category=payload.category,
-        city=payload.city.strip(),
-        state=payload.state.strip(),
-        country=payload.country.strip(),
-        email=email,
-        mobile=mobile,
-    )
+    reg = Registration(**updates)
     await db.registrations.insert_one(reg.model_dump())
     return reg
 
@@ -221,33 +319,42 @@ async def create_checkout(reg_id: str):
     if reg.status == "confirmed":
         return {"mode": "already", "reg": reg}
 
-    fee_inr = CATEGORY_FEES.get(reg.category)
-    if fee_inr is None:
-        raise HTTPException(status_code=400, detail="Registration category is missing. Please submit the registration form again.")
+    status = category_status(reg.category)
+    if not status["checkout_enabled"]:
+        return {"mode": "disabled", "reason": status["reason"], "reg": reg}
+
+    rule = rule_for(reg.category, reg.accommodation) or options_for(reg.category)[0]
+    breakdown = price_for(rule)
 
     if payment_mode() == 'razorpay':
         rc = razorpay_client()
         order = rc.order.create({
-            "amount": fee_inr * 100,
-            "currency": "INR",
+            "amount": breakdown["total"],
+            "currency": breakdown["currency"],
             "receipt": reg.pass_id,
             "payment_capture": 1,
         })
         await db.registrations.update_one(
             {"id": reg.id},
             {"$set": {"razorpay_order_id": order["id"], "payment_mode": "razorpay",
+                      "fee_amount": breakdown["total"], "currency": breakdown["currency"],
                       "status": "pending_payment", "last_error": None, "updated_at": now_iso()}},
         )
         key_id, _ = razorpay_keys()
         return {
             "mode": "razorpay", "key_id": key_id, "order_id": order["id"],
-            "amount": fee_inr * 100, "currency": "INR", "pass_id": reg.pass_id,
-            "name": reg.full_name, "email": reg.email, "contact": reg.mobile,
+            "amount": breakdown["total"], "currency": breakdown["currency"], "breakdown": breakdown,
+            "pass_id": reg.pass_id, "name": reg.full_name, "email": reg.email, "contact": reg.mobile,
         }
 
+    await db.registrations.update_one(
+        {"id": reg.id},
+        {"$set": {"payment_mode": "test", "fee_amount": breakdown["total"], "currency": breakdown["currency"],
+                  "status": "pending_payment", "last_error": None, "updated_at": now_iso()}},
+    )
     return {
-        "mode": "test", "amount": fee_inr * 100, "currency": "INR", "pass_id": reg.pass_id,
-        "name": reg.full_name, "email": reg.email, "contact": reg.mobile,
+        "mode": "test", "amount": breakdown["total"], "currency": breakdown["currency"], "breakdown": breakdown,
+        "pass_id": reg.pass_id, "name": reg.full_name, "email": reg.email, "contact": reg.mobile,
     }
 
 
@@ -263,6 +370,16 @@ async def verify_payment(reg_id: str, body: VerifyBody):
 
     if reg.razorpay_order_id and body.razorpay_order_id != reg.razorpay_order_id:
         raise HTTPException(status_code=400, detail="Order does not match this registration")
+
+    rc = razorpay_client()
+    try:
+        order = rc.order.fetch(body.razorpay_order_id)
+        if order.get("amount") != reg.fee_amount or order.get("currency") != reg.currency:
+            raise HTTPException(status_code=400, detail="Payment amount verification failed. Please contact the organizing committee.")
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(status_code=400, detail="We couldn't verify the payment with the gateway. Please retry in a moment.")
 
     expected = hmac.new(
         key_secret.encode(),
@@ -287,6 +404,8 @@ async def test_pay(reg_id: str, body: TestPayBody):
     reg = await get_reg(reg_id)
     if reg.status == "confirmed":
         return reg
+    if not category_status(reg.category)["checkout_enabled"]:
+        raise HTTPException(status_code=400, detail="Checkout for this category is awaiting organizer confirmation")
 
     if body.outcome == "success":
         update = {"status": "confirmed", "payment_id": f"test_pay_{uuid.uuid4().hex[:12]}",

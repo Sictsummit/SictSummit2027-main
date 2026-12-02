@@ -2,7 +2,7 @@ import { HeartPulse } from "lucide-react";
 
 const ITEMS = [
   "SICT National Summit 2027",
-  "Jan 29 – 31 · Vijayawada, Andhra Pradesh",
+  "Jan 29 – 31 · Fortune Murali Park, Vijayawada",
   "Society of Invasive Cardiovascular Technologists"
 ];
 

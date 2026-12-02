@@ -33,9 +33,31 @@ Build a mobile-first event registration page using the attached poster (SICT Nat
 - Verified 2026-12-01: curl per category (100000/100000/200000 paise, same record on category change, intl phone stored, fail→retry→confirm, duplicate guard, bad phone rejected) + desktop/mobile screenshot flows with in-page assertions (no ₹, no "9 AM", 9 fields, ₹1,000 vs ₹2,000 checkout, confirmation without prices)
 - Note: a separate testing_agent tool is not available in this environment (tool_search found none) — verification performed end-to-end via API calls + browser automation
 
+## Update (2026-12-01) — venue & directions (user revision 2)
+- Venue confirmed by owner: "Fortune Murali Park, Vijayawada" (+ address: Sidhartha Nagar, Labbipet, Vijayawada, Andhra Pradesh 520010) — set across hero, marquee, details, registration modal header, confirmation, footer, and /api/event
+- "Get Directions" buttons (Google Maps link from owner, opens new tab) beside the venue in hero + details; venue photo and Fortune Murali Park logo (both uploaded by owner, served from public asset URLs) shown in the details venue card
+- Verified: both buttons' popups resolve to the maps/dir URL for Fortune Murali Park on desktop + mobile; images load; 44px tap target on mobile; no layout overflow
+
+## Update (2026-12-01) — summit content + state/country dropdowns (user revision 3)
+- Details section blank space filled: "What's inside the summit" highlights (live demos, faculty sessions, hands-on workshops, networking) in the dates card + "One summit, three communities" audience cards (Students / Cath Lab Technologists / Industry Delegates) with a "Register as …" button that opens the form with that category preselected
+- Form: State is now a dropdown (36 Indian states/UTs + Other), Country a dropdown (India first + 20 countries + Other); both required; backend accepts any of them (verified: state Other + country United States accepted)
+- Fixed: modal now remounts per open so category preselection applies; verified on desktop (Industry Delegates preselected → ₹2,000 flow) and mobile (Student preselected)
+- Re-registered same email → straight to existing delegate pass (duplicate guard working end-to-end in UI)
+
+## Update (2026-12-02) — new categories, fees, experience & interest fields (user revision 4)
+- Form title now "Registration"; 11 fields in exact order: Full Name, Hospital/Institute, Designation, Category, Years of Experience (whole numbers ≥ 0), Area of Interest (6 options: Coronary Interventions, Cardiac Electrophysiology, Imaging, Structural Heart Interventions, Peripheral and Neurovascular Interventions, Calcium Modifications), City, State, Country, Email, Phone
+- Categories replaced: Cardiovascular Technologist / Student-Cardiovascular Technology / Industry Partner / Spouse / International Delegate
+- Server-side pricing (FEE_RULES, GST_RATE env-configurable, provisional 18%): CVT With Accommodation ₹8,000+GST=₹9,440 · CVT Without ₹5,000+GST=₹5,900 · Spouse ₹8,000+GST=₹9,440 · Student-CT ₹2,000+GST=₹2,360; accommodation labels only on the form, amounts only in the checkout breakdown (subtotal / GST / total); USD 200 for International Delegate
+- Checkout deliberately DISABLED: International Delegate (USD merchant support unverified), Industry Partner (fee/accommodation unconfirmed) — reason shown on the form, button disabled, server blocks checkout too
+- Accommodation choice provisionally mapped to Cardiovascular Technologist (ACCOMMODATION_ELIGIBLE config); selection cleared automatically when the category changes; amount+currency stored on the registration and verified server-side before confirming; retries stay on the same record
+- Verified: full curl matrix (all combos, clearing rule, negative experience rejected, fail→retry→confirm) + desktop/mobile screenshots (GST breakdown rows, disabled notes, exact field order, no prices outside checkout)
+
 ## Flags for the owner
-- Exact venue (hall/hotel) not on poster — currently "Vijayawada, Andhra Pradesh"
-- Razorpay keys: user skipped the secure card twice → checkout remains in labeled TEST MODE (simulated, no real money); add RAZORPAY_KEY_ID + RAZORPAY_KEY_SECRET to go live — nothing else changes, fees are already server-driven
+- GST rate provisional at 18% (GST_RATE env) — organizer must confirm; totals update automatically once set
+- Accommodation choice provisionally mapped to Cardiovascular Technologist only — organizer to confirm eligible categories (ACCOMMODATION_ELIGIBLE config)
+- Industry Partner: fee + accommodation rules unconfirmed → checkout disabled until the organizer confirms
+- International Delegate: USD 200 — needs USD checkout verified on the merchant Razorpay account before enabling
+- Razorpay keys: still not provided (secure card skipped five times) → checkout remains in labeled TEST MODE (simulated, no real money); add RAZORPAY_KEY_ID + RAZORPAY_KEY_SECRET to go live
 
 ## Backlog
 - P0: Razorpay keys → live checkout (verify real order creation, test with ₹1 test order)

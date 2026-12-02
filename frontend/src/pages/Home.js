@@ -13,19 +13,22 @@ import { EVENT } from "@/constants/event";
 export default function Home() {
   useLenis();
   const [confirmed, setConfirmed] = useState(null);
-  const [modalOpen, setModalOpen] = useState(false);
+  const [modal, setModal] = useState({ open: false, category: null });
   const [prefill, setPrefill] = useState(null);
+
+  const openModal = (category = null) => setModal({ open: true, category: category || null });
+  const closeModal = () => setModal({ open: false, category: null });
 
   if (confirmed) return <Confirmation reg={confirmed} onBack={() => setConfirmed(null)} />;
 
   return (
     <div className="relative min-h-screen overflow-x-clip bg-white font-sans text-navy-900">
-      <Navbar onRegister={() => setModalOpen(true)} />
+      <Navbar onRegister={() => openModal()} />
       <main>
-        <Hero onRegister={() => setModalOpen(true)} />
+        <Hero onRegister={() => openModal()} />
         <Marquee />
-        <Details />
-        <RegistrationSection onRegister={() => setModalOpen(true)} />
+        <Details onRegister={openModal} />
+        <RegistrationSection onRegister={() => openModal()} />
       </main>
       <div className="relative">
         <footer className="relative z-10 border-t border-[#E3EAF3] pb-44 pt-10 sm:pb-52">
@@ -46,20 +49,24 @@ export default function Home() {
               ))}
             </div>
             <p className="text-xs text-slate-400">{EVENT.dates} · {EVENT.venue}</p>
+            <p className="text-xs text-slate-400">{EVENT.venueAddress}</p>
           </div>
         </footer>
         <SwooshBottom />
       </div>
-      <RegistrationModal
-        open={modalOpen}
-        onClose={() => setModalOpen(false)}
-        onConfirmed={(r) => {
-          setModalOpen(false);
-          setConfirmed(r);
-        }}
-        prefill={prefill}
-        onSavePrefill={setPrefill}
-      />
+      {modal.open && (
+        <RegistrationModal
+          open={modal.open}
+          initialCategory={modal.category}
+          onClose={closeModal}
+          onConfirmed={(r) => {
+            closeModal();
+            setConfirmed(r);
+          }}
+          prefill={prefill}
+          onSavePrefill={setPrefill}
+        />
+      )}
     </div>
   );
 }

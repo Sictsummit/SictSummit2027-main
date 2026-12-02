@@ -45,6 +45,13 @@ export const Confirmation = ({ reg, onBack }) => {
             <Row label="Delegate" value={reg.full_name} testid="confirmation-delegate-name" />
             <Row label="Hospital / Institute" value={reg.hospital || "—"} testid="confirmation-delegate-hospital" />
             <Row label="Category" value={reg.category || "—"} testid="confirmation-category" />
+            {reg.accommodation && (
+              <Row
+                label="Accommodation"
+                value={{ with_accommodation: "With Accommodation", without_accommodation: "Without Accommodation" }[reg.accommodation] || reg.accommodation}
+                testid="confirmation-accommodation"
+              />
+            )}
             <Row label="Email" value={reg.email} testid="confirmation-delegate-email" />
             <Row label="Phone" value={reg.mobile} testid="confirmation-delegate-mobile" />
             <Row label="Event" value={EVENT.name} testid="confirmation-event-name" />
