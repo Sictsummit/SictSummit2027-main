@@ -34,8 +34,10 @@ const friendly = (e) => {
 
 const fmt = (amountMinor, currency) =>
   currency === "USD"
-    ? `$${(amountMinor / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+    ? `USD ${(amountMinor / 100).toLocaleString("en-US", { maximumFractionDigits: 2 })}`
     : `₹${Math.round(amountMinor / 100).toLocaleString("en-IN")}`;
+
+const NOT_AVAILABLE = "Online payment is not available for this selection yet.";
 
 const inputCls =
   "w-full rounded-xl border border-[#E3EAF3] bg-mist/60 px-4 py-3 text-base text-navy-900 placeholder:text-slate-400 outline-none transition focus:border-skyblue focus:ring-2 focus:ring-skyblue/25";
@@ -117,7 +119,7 @@ export const RegistrationModal = ({ open, onClose, onConfirmed, prefill, onSaveP
   const [cfg, setCfg] = useState(null);
   const [method, setMethod] = useState("upi");
   const defaults = prefill
-    ? { ...prefill, ...(initialCategory ? { category: initialCategory } : {}) }
+    ? { ...prefill, ...(initialCategory ? { category: initialCategory } : {}), accommodation: null }
     : { ...EMPTY, category: initialCategory || "" };
   const { register, handleSubmit, watch, setValue, formState: { errors } } = useForm({ defaultValues: defaults });
 
@@ -139,22 +141,25 @@ export const RegistrationModal = ({ open, onClose, onConfirmed, prefill, onSaveP
   const requiresAcc = category
     ? catConfig
       ? catConfig.requires_accommodation
-      : category === "Cardiovascular Technologist"
-      ? true
-      : false
+      : category !== "Student-Cardiovascular Technology"
     : false;
-  const checkoutDisabled = category
-    ? catConfig
+
+  useEffect(() => {
+    if (open) setValue("accommodation", null);
+  }, [category, open, setValue]);
+
+  const combo = category
+    ? catConfig?.pricing?.find((p) => (p.accommodation || null) === (requiresAcc ? (accommodation || null) : null))
+    : null;
+  const checkoutUnavailable = category
+    ? combo
+      ? !combo.enabled
+      : catConfig
       ? !catConfig.checkout_enabled
       : FALLBACK_DISABLED.includes(category)
     : false;
-  const disabledReason = catConfig?.reason || "";
-
-  useEffect(() => {
-    if (open && category && !requiresAcc && accommodation) setValue("accommodation", null);
-  }, [open, category, requiresAcc, accommodation, setValue]);
-
-  if (!open) return null;
+  const disabledReason = combo?.reason || (catConfig && !catConfig.checkout_enabled ? catConfig.reason : "") || "";
+  const comboTotal = combo && combo.enabled && combo.total != null ? fmt(combo.total, combo.currency) : null;
 
   const startCheckout = async (r) => {
     const ck = await createCheckout(r.id);
@@ -164,7 +169,7 @@ export const RegistrationModal = ({ open, onClose, onConfirmed, prefill, onSaveP
     }
     if (ck.mode === "disabled") {
       setPhase("idle");
-      setError(ck.reason);
+      setError(ck.reason || NOT_AVAILABLE);
       return;
     }
     setCheckout(ck);
@@ -267,7 +272,6 @@ export const RegistrationModal = ({ open, onClose, onConfirmed, prefill, onSaveP
     });
 
   const busy = phase === "creating" || phase === "gateway" || phase === "verifying";
-  const checkoutUnavailable = checkoutDisabled && category;
 
   return (
     <div
@@ -490,7 +494,7 @@ export const RegistrationModal = ({ open, onClose, onConfirmed, prefill, onSaveP
 
           {checkoutUnavailable && (
             <div role="note" data-testid="category-disabled-note" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm font-semibold text-amber-700">
-              {disabledReason || "Checkout for this category is awaiting organizer confirmation."}
+              {disabledReason || NOT_AVAILABLE}
             </div>
           )}
 
@@ -503,9 +507,9 @@ export const RegistrationModal = ({ open, onClose, onConfirmed, prefill, onSaveP
             {phase === "creating" && "Creating your registration…"}
             {phase === "gateway" && "Opening secure checkout…"}
             {phase === "verifying" && "Verifying payment…"}
-            {checkoutUnavailable && "Checkout pending organizer confirmation"}
-            {!checkoutUnavailable && (phase === "idle" || phase === "checkout-test") && "Proceed to Payment"}
-            {!checkoutUnavailable && (phase === "failed" || phase === "dismissed") && "Proceed to Payment"}
+            {!busy && checkoutUnavailable && "Pay Now"}
+            {!busy && !checkoutUnavailable && comboTotal && `Pay Now ${comboTotal}`}
+            {!busy && !checkoutUnavailable && !comboTotal && "Pay Now"}
           </button>
 
           <p className="flex items-center justify-center gap-2 text-center text-xs text-slate-500">
@@ -556,14 +560,14 @@ export const RegistrationModal = ({ open, onClose, onConfirmed, prefill, onSaveP
                   <span>Subtotal</span>
                   <span className="font-bold text-navy-900">{fmt(checkout.breakdown.base, checkout.currency)}</span>
                 </div>
-                {checkout.breakdown.gst_rate != null && (
+                {checkout.breakdown.tax_rate != null && (
                   <div className="mt-1 flex items-center justify-between text-sm text-slate-600">
-                    <span>GST ({checkout.breakdown.gst_rate}%)</span>
-                    <span className="font-bold text-navy-900">{fmt(checkout.breakdown.gst_amount, checkout.currency)}</span>
+                    <span>{checkout.breakdown.tax_label} ({checkout.breakdown.tax_rate}%)</span>
+                    <span className="font-bold text-navy-900">{fmt(checkout.breakdown.tax_amount, checkout.currency)}</span>
                   </div>
                 )}
                 <div className="mt-2 flex items-center justify-between border-t border-[#E3EAF3] pt-2 text-sm text-slate-600">
-                  <span>Registration — {EVENT.dates}</span>
+                  <span>Total payable</span>
                   <span className="text-2xl font-black italic text-navy-900">{fmt(checkout.breakdown.total, checkout.currency)}</span>
                 </div>
                 <p className="mt-2 font-mono text-xs text-slate-500">Ref: {checkout.pass_id}</p>

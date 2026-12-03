@@ -28,15 +28,14 @@ db = client[os.environ['DB_NAME']]
 PASS_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
 
 # ---------------------------------------------------------------------------
-# Pricing configuration — organizer-adjustable before launch
+# Pricing configuration — organizer-adjustable
+# GST/IGST rate confirmed at 18% (override via GST_RATE env).
 # ---------------------------------------------------------------------------
 INR, USD = "INR", "USD"
-
-# GST percent applied to INR options. PROVISIONAL 18% until the organizer confirms.
 GST_RATE = float(os.environ.get('GST_RATE', '18'))
 
-# Categories provisionally eligible for the accommodation choice; organizer to confirm.
-ACCOMMODATION_ELIGIBLE = ["Cardiovascular Technologist"]
+# Categories that do NOT get the accommodation choice
+ACCOMMODATION_EXEMPT = ["Student-Cardiovascular Technology"]
 
 FEE_RULES = {
     "Cardiovascular Technologist": [
@@ -44,18 +43,23 @@ FEE_RULES = {
         {"id": "without_accommodation", "label": "Without Accommodation", "amount": 500000, "currency": INR, "enabled": True},
     ],
     "Spouse": [
-        {"id": "standard", "label": None, "amount": 800000, "currency": INR, "enabled": True},
+        {"id": "with_accommodation", "label": "With Accommodation", "amount": 800000, "currency": INR, "enabled": True},
+        {"id": "without_accommodation", "label": "Without Accommodation", "amount": 500000, "currency": INR, "enabled": True},
     ],
     "Student-Cardiovascular Technology": [
         {"id": "standard", "label": None, "amount": 200000, "currency": INR, "enabled": True},
     ],
     "International Delegate": [
-        {"id": "standard", "label": None, "amount": 20000, "currency": USD, "enabled": False,
+        {"id": "with_accommodation", "label": "With Accommodation", "amount": 20000, "currency": USD, "enabled": False,
+         "reason": "USD checkout must be verified for the merchant account before this option opens."},
+        {"id": "without_accommodation", "label": "Without Accommodation", "amount": 15000, "currency": USD, "enabled": False,
          "reason": "USD checkout must be verified for the merchant account before this option opens."},
     ],
     "Industry Partner": [
-        {"id": "standard", "label": None, "amount": None, "currency": None, "enabled": False,
-         "reason": "Fee and accommodation rules for Industry Partner are awaiting confirmation from the organizer."},
+        {"id": "with_accommodation", "label": "With Accommodation", "amount": None, "currency": None, "enabled": False,
+         "reason": "Online payment is not available for this selection yet."},
+        {"id": "without_accommodation", "label": "Without Accommodation", "amount": None, "currency": None, "enabled": False,
+         "reason": "Online payment is not available for this selection yet."},
     ],
 }
 
@@ -114,15 +118,37 @@ def options_for(category: str) -> list | None:
     return FEE_RULES.get(category)
 
 
+def price_for(rule: dict) -> dict:
+    amount, currency = rule["amount"], rule["currency"]
+    tax = round(amount * GST_RATE / 100)
+    if currency == USD:
+        return {"base": amount, "tax_label": "IGST", "tax_rate": GST_RATE, "tax_amount": tax,
+                "total": amount + tax, "currency": USD, "accommodation_label": rule["label"]}
+    return {"base": amount, "tax_label": "GST", "tax_rate": GST_RATE, "tax_amount": tax,
+            "total": amount + tax, "currency": INR, "accommodation_label": rule["label"]}
+
+
+def preview_for(options: list, rule: dict) -> dict:
+    multi = len(options) > 1
+    if rule["amount"] is None:
+        return {"accommodation": rule["id"] if multi else None, "label": rule["label"], "total": None,
+                "currency": None, "enabled": False, "reason": rule.get("reason")}
+    p = price_for(rule)
+    return {"accommodation": rule["id"] if multi else None, "label": rule["label"], "total": p["total"],
+            "currency": p["currency"], "enabled": rule["enabled"], "reason": rule.get("reason")}
+
+
 def category_status(category: str) -> dict:
     options = options_for(category)
     if not options:
-        return {"checkout_enabled": False, "reason": "Pricing for this category has changed. Please submit the form again.", "requires_accommodation": False}
+        return {"checkout_enabled": False, "reason": "Online payment is not available for this selection yet.",
+                "requires_accommodation": False, "pricing": []}
     rule = options[0]
     return {
         "checkout_enabled": bool(rule["enabled"]),
         "reason": rule.get("reason"),
-        "requires_accommodation": category in ACCOMMODATION_ELIGIBLE and len(options) > 1,
+        "requires_accommodation": category not in ACCOMMODATION_EXEMPT,
+        "pricing": [preview_for(options, o) for o in options],
     }
 
 
@@ -135,14 +161,6 @@ def rule_for(category: str, accommodation: str | None) -> dict | None:
             if o["id"] == accommodation:
                 return o
     return options[0]
-
-
-def price_for(rule: dict) -> dict:
-    amount, currency = rule["amount"], rule["currency"]
-    if currency == USD:
-        return {"base": amount, "gst_rate": None, "gst_amount": 0, "total": amount, "currency": USD, "accommodation_label": rule["label"]}
-    gst = round(amount * GST_RATE / 100)
-    return {"base": amount, "gst_rate": GST_RATE, "gst_amount": gst, "total": amount + gst, "currency": INR, "accommodation_label": rule["label"]}
 
 
 app = FastAPI()
@@ -263,6 +281,7 @@ async def event_config():
             "requires_accommodation": status["requires_accommodation"],
             "checkout_enabled": status["checkout_enabled"],
             "reason": status["reason"],
+            "pricing": status["pricing"],
         })
     return {
         "name": "SICT National Summit 2027",
@@ -292,7 +311,7 @@ async def create_registration(payload: RegistrationCreate):
     updates = {k: (v.strip() if isinstance(v, str) else v) for k, v in updates.items()}
     updates["email"] = email
     updates["updated_at"] = now_iso()
-    if updates.get("category") not in ACCOMMODATION_ELIGIBLE:
+    if updates.get("category") in ACCOMMODATION_EXEMPT:
         updates["accommodation"] = None
 
     existing = await db.registrations.find_one(
@@ -319,11 +338,14 @@ async def create_checkout(reg_id: str):
     if reg.status == "confirmed":
         return {"mode": "already", "reg": reg}
 
-    status = category_status(reg.category)
-    if not status["checkout_enabled"]:
-        return {"mode": "disabled", "reason": status["reason"], "reg": reg}
+    rule = rule_for(reg.category, reg.accommodation) or options_for(reg.category or '')
+    if not rule:
+        return {"mode": "disabled", "reason": "Online payment is not available for this selection yet.", "reg": reg}
+    if isinstance(rule, list):
+        rule = rule[0]
+    if not rule["enabled"]:
+        return {"mode": "disabled", "reason": rule.get("reason") or "Online payment is not available for this selection yet.", "reg": reg}
 
-    rule = rule_for(reg.category, reg.accommodation) or options_for(reg.category)[0]
     breakdown = price_for(rule)
 
     if payment_mode() == 'razorpay':
@@ -404,8 +426,10 @@ async def test_pay(reg_id: str, body: TestPayBody):
     reg = await get_reg(reg_id)
     if reg.status == "confirmed":
         return reg
-    if not category_status(reg.category)["checkout_enabled"]:
-        raise HTTPException(status_code=400, detail="Checkout for this category is awaiting organizer confirmation")
+
+    rule = rule_for(reg.category, reg.accommodation)
+    if not rule or not rule["enabled"]:
+        raise HTTPException(status_code=400, detail="Online payment is not available for this selection yet.")
 
     if body.outcome == "success":
         update = {"status": "confirmed", "payment_id": f"test_pay_{uuid.uuid4().hex[:12]}",

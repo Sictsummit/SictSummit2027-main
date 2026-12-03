@@ -52,11 +52,17 @@ Build a mobile-first event registration page using the attached poster (SICT Nat
 - Accommodation choice provisionally mapped to Cardiovascular Technologist (ACCOMMODATION_ELIGIBLE config); selection cleared automatically when the category changes; amount+currency stored on the registration and verified server-side before confirming; retries stay on the same record
 - Verified: full curl matrix (all combos, clearing rule, negative experience rejected, fail→retry→confirm) + desktop/mobile screenshots (GST breakdown rows, disabled notes, exact field order, no prices outside checkout)
 
+## Update (2026-12-03) — accommodation for all non-students, confirmed totals, Pay Now button (user revision 5)
+- Accommodation field now shows for every category EXCEPT Student-Cardiovascular Technology (hidden for students); required, both options unselected by default; cleared whenever the category changes
+- Organizer-confirmed totals (18% GST/IGST confirmed): CVT with ₹9,440 / without ₹5,900 · Spouse with ₹9,440 (₹8,000) / without ₹5,900 (₹5,000) · Student-CT ₹2,360 · International Delegate with USD 236 (200+18% IGST) / without USD 177 (150+IGST) · Industry Partner both options unpriced
+- Pay Now button shows the tax-inclusive total once the form is valid and the combination is priced (e.g. "Pay Now ₹9,440", "Pay Now USD 236"), updating instantly on category/accommodation change; fees appear ONLY on this button and inside the checkout (breakdown shows base, GST/IGST once, total)
+- Combos without a confirmed total: payment disabled with "Online payment is not available for this selection yet." (Industry Partner both options); International Delegate checkout disabled pending USD merchant verification (USD-specific reason shown)
+- Server: amount+currency computed from final selection, tax applied once, stored on the registration and re-verified at payment verification; retries stay on the same record
+- Verified: curl matrix (all 9 priced combos + disabled combos + clearing rule + fail→retry→confirm) and desktop/mobile UI (student flow hides accommodation and shows Pay Now ₹2,360; CVT Without shows Pay Now ₹5,900 with identical checkout; category change resets radios + total; both disabled notes correct). No testing_agent tool exists in this environment — verified end-to-end via API + browser automation
+
 ## Flags for the owner
-- GST rate provisional at 18% (GST_RATE env) — organizer must confirm; totals update automatically once set
-- Accommodation choice provisionally mapped to Cardiovascular Technologist only — organizer to confirm eligible categories (ACCOMMODATION_ELIGIBLE config)
 - Industry Partner: fee + accommodation rules unconfirmed → checkout disabled until the organizer confirms
-- International Delegate: USD 200 — needs USD checkout verified on the merchant Razorpay account before enabling
+- International Delegate: priced (USD 236 / USD 177) but checkout disabled until USD is verified on the merchant Razorpay account and keys are added
 - Razorpay keys: still not provided (secure card skipped five times) → checkout remains in labeled TEST MODE (simulated, no real money); add RAZORPAY_KEY_ID + RAZORPAY_KEY_SECRET to go live
 
 ## Backlog
