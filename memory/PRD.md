@@ -77,10 +77,15 @@ Build a mobile-first event registration page using the attached poster (SICT Nat
 - The payment-method step heading is now "Choose a payment method"
 - Verified: simulated legacy record (3 fields only, confirmed, no fee) → form re-submission → confirmation shows every field filled (0 blanks), fee ₹9,440 backfilled, on desktop + mobile; API re-verified already_confirmed flag
 
+## Update (2026-12-04) — payment-methods checklist re-verified end-to-end (user revision 9)
+- Re-checked every requirement: Register Now → payment page, all 5 methods (UPI incl. GPay/PhonePe/Paytm, Debit, Credit, Net Banking, Other), amount shown before payment with subtotal+GST breakdown, method selection, Proceed to Pay button, pending/failed/dismissed/success messages — all working
+- curl re-verified: checkout ₹5,900 INR → pay success with Net Banking persisted → duplicate payment idempotent (method unchanged)
+- Razorpay keys: secure card skipped again (7th) → real gateway checkout still blocked; code is ready and auto-activates when RAZORPAY_KEY_ID + RAZORPAY_KEY_SECRET are saved
+
 ## Flags for the owner
 - Industry Partner: fee + accommodation rules unconfirmed → checkout disabled until the organizer confirms
 - International Delegate: priced (USD 236 / USD 177) but checkout disabled until USD is verified on the merchant Razorpay account and keys are added
-- Razorpay keys: still not provided (secure card skipped five times) → checkout remains in labeled TEST MODE (simulated, no real money); add RAZORPAY_KEY_ID + RAZORPAY_KEY_SECRET to go live
+- Razorpay keys: still not provided (secure card skipped seven times) → checkout remains in labeled TEST MODE (simulated, no real money); add RAZORPAY_KEY_ID + RAZORPAY_KEY_SECRET to go live
 
 ## Backlog
 - P0: Razorpay keys → live checkout (verify real order creation, test with ₹1 test order)
