@@ -63,6 +63,20 @@ Build a mobile-first event registration page using the attached poster (SICT Nat
 ## Update (2026-12-04) — venue photo replaced (user revision 6)
 - Venue card photo swapped to the newly uploaded daytime hotel photo (served from public asset URL 6a98462d); loads on desktop + mobile, no layout overflow
 
+## Update (2026-12-04) — payment-methods page + full confirmation (user revision 7)
+- New full-page Payment step after the form: registration summary (delegate, category, accommodation, event, registration ID) with amount breakdown (subtotal / GST / total), 5 payment-method options (UPI with Google Pay · PhonePe · Paytm sub-labels, Debit Card, Credit Card, Net Banking, Other Methods), "Proceed to Pay ₹X" button
+- Payment status messages: pending (spinner, "do not close"), failure/declined alert + "Retry payment — same registration", dismissed note ("payment not completed — saved, resume"), success → redirect to confirmation
+- Confirmation page rebuilt: "Registration Successful!" headline, green "Payment Successful" chip, highlighted Registration ID; rows for all 13 fields (name, email, mobile, organization, designation, city+state, category, delegate type = accommodation label/Standard, registration fee from actual payment, payment method, transaction ID, registration ID, registration date in IST)
+- Download Confirmation (PDF via jspdf, branded) + Print Confirmation buttons; all data dynamic from the registration + payment response — no dummy data
+- Server: payment_method stored (gateway method fetched at verification for Razorpay; UI-selected method label in test mode); duplicate payments idempotent (confirmed record returns same txn); duplicate registrations blocked
+- Verified: curl (create → checkout ₹9,440 → failure → retry success with method UPI → idempotent re-pay → duplicate-registration block) + desktop/mobile screenshots through the full register → pay → confirm flow incl. failure + retry with Net Banking. No testing_agent tool exists in this environment — verified via API + browser automation
+
+## Update (2026-12-04) — backfill missing details on re-registration (user revision 8)
+- Issue: registrations created before the full-form update (name/email/mobile only) confirmed as paid but showed "—" on the confirmation for hospital, designation, city/state, category, fee, method
+- Fix: when a delegate with an existing confirmed record submits the full Registration form, all missing details are filled into the same record (never overwriting existing values), accommodation is set per the chosen category, the fee is backfilled from current category pricing when the record had none, and legacy test payments get "Test Payment" as the method — the delegate skips straight to their confirmation (no double payment)
+- The payment-method step heading is now "Choose a payment method"
+- Verified: simulated legacy record (3 fields only, confirmed, no fee) → form re-submission → confirmation shows every field filled (0 blanks), fee ₹9,440 backfilled, on desktop + mobile; API re-verified already_confirmed flag
+
 ## Flags for the owner
 - Industry Partner: fee + accommodation rules unconfirmed → checkout disabled until the organizer confirms
 - International Delegate: priced (USD 236 / USD 177) but checkout disabled until USD is verified on the merchant Razorpay account and keys are added

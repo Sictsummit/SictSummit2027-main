@@ -17,5 +17,5 @@ export const createCheckout = (id) =>
 export const verifyPayment = (id, body) =>
   api.post(`/registrations/${id}/verify`, body).then((r) => r.data);
 
-export const testPay = (id, outcome) =>
-  api.post(`/registrations/${id}/test-pay`, { outcome }).then((r) => r.data);
+export const testPay = (id, outcome, method = null) =>
+  api.post(`/registrations/${id}/test-pay`, { outcome, method }).then((r) => r.data);

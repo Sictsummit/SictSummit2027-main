@@ -188,6 +188,7 @@ class Registration(BaseModel):
     currency: str = INR
     fee_amount: int = 0
     payment_mode: str | None = None
+    payment_method: str | None = None
     razorpay_order_id: str | None = None
     payment_id: str | None = None
     last_error: str | None = None
@@ -251,6 +252,7 @@ class VerifyBody(BaseModel):
 
 class TestPayBody(BaseModel):
     outcome: str = Field(pattern='^(success|failure)$')
+    method: str | None = Field(default=None, max_length=40)
 
 
 def reg_from_doc(doc: dict) -> Registration:
@@ -304,6 +306,45 @@ async def create_registration(payload: RegistrationCreate):
     confirmed = await db.registrations.find_one({"email": email, "status": "confirmed"}, {"_id": 0})
     if confirmed:
         reg = reg_from_doc(confirmed)
+        reg.already_confirmed = True
+
+        detail_updates = {}
+        for field in ("full_name", "hospital", "designation", "category", "area_of_interest", "city", "state", "country", "mobile"):
+            new_val = getattr(payload, field)
+            old_val = getattr(reg, field, "") or ""
+            if new_val and str(new_val).strip() and not str(old_val).strip():
+                detail_updates[field] = str(new_val).strip()
+        if payload.years_experience and not reg.years_experience:
+            detail_updates["years_experience"] = payload.years_experience
+
+        new_category = detail_updates.get("category", reg.category)
+        options = options_for(new_category or "") or []
+        valid_ids = [o["id"] for o in options]
+        if new_category in ACCOMMODATION_EXEMPT or not options:
+            acc_effective = None
+        elif payload.accommodation in valid_ids:
+            acc_effective = payload.accommodation
+        elif reg.accommodation in valid_ids:
+            acc_effective = reg.accommodation
+        else:
+            acc_effective = None
+        if acc_effective != reg.accommodation:
+            detail_updates["accommodation"] = acc_effective
+
+        if not reg.fee_amount and new_category:
+            rule = rule_for(new_category, acc_effective)
+            if rule and rule["enabled"] and rule["amount"] is not None:
+                price = price_for(rule)
+                detail_updates["fee_amount"] = price["total"]
+                detail_updates["currency"] = price["currency"]
+
+        if not reg.payment_method and reg.payment_id and str(reg.payment_id).startswith("test_pay"):
+            detail_updates["payment_method"] = "Test Payment"
+
+        if detail_updates:
+            detail_updates["updated_at"] = now_iso()
+            await db.registrations.update_one({"id": reg.id}, {"$set": detail_updates})
+            reg = reg_from_doc({**confirmed, **detail_updates})
         reg.already_confirmed = True
         return reg
 
@@ -432,8 +473,12 @@ async def test_pay(reg_id: str, body: TestPayBody):
         raise HTTPException(status_code=400, detail="Online payment is not available for this selection yet.")
 
     if body.outcome == "success":
+        method_labels = {"upi": "UPI", "card_debit": "Debit Card", "card_credit": "Credit Card",
+                         "netbanking": "Net Banking", "other": "Other Methods"}
+        method = method_labels.get((body.method or "").lower(), (body.method or "Test Payment")[:40])
         update = {"status": "confirmed", "payment_id": f"test_pay_{uuid.uuid4().hex[:12]}",
-                  "payment_mode": "test", "last_error": None, "updated_at": now_iso()}
+                  "payment_mode": "test", "payment_method": method,
+                  "last_error": None, "updated_at": now_iso()}
     else:
         update = {"status": "payment_failed", "last_error": "Payment was declined (simulated)",
                   "updated_at": now_iso()}

@@ -1,29 +1,9 @@
 import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
-import { AnimatePresence, motion } from "framer-motion";
-import {
-  AlertTriangle,
-  ChevronDown,
-  CreditCard,
-  Landmark,
-  Lock,
-  MapPin,
-  ShieldAlert,
-  Smartphone,
-  X
-} from "lucide-react";
-import { createCheckout, createRegistration, getEventConfig, testPay, verifyPayment } from "@/lib/api";
+import { motion } from "framer-motion";
+import { AlertTriangle, ChevronDown, Lock, MapPin, ShieldAlert, X } from "lucide-react";
+import { createCheckout, createRegistration, getEventConfig } from "@/lib/api";
 import { COUNTRIES, EVENT, STATES } from "@/constants/event";
-
-const loadRazorpay = () =>
-  new Promise((resolve) => {
-    if (window.Razorpay) return resolve(true);
-    const s = document.createElement("script");
-    s.src = "https://checkout.razorpay.com/v1/checkout.js";
-    s.onload = () => resolve(true);
-    s.onerror = () => resolve(false);
-    document.body.appendChild(s);
-  });
 
 const friendly = (e) => {
   const d = e?.response?.data?.detail;
@@ -71,7 +51,7 @@ export const RegistrationSection = ({ onRegister }) => (
           after verification.
         </p>
         <ol className="mx-auto mt-8 max-w-md space-y-3 text-left text-sm text-slate-600">
-          {["Fill the registration form", "Proceed to payment in the secure checkout", "Get your delegate pass instantly"].map((s, i) => (
+          {["Fill the registration form", "Choose a payment method", "Pay securely & get your delegate pass"].map((s, i) => (
             <li key={s} className="flex items-center gap-3">
               <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full border border-skyblue/50 font-mono text-xs text-skyblue-deep">{i + 1}</span>
               {s}
@@ -111,13 +91,10 @@ const SelectWrap = ({ testid, value, children, ...rest }) => (
   </div>
 );
 
-export const RegistrationModal = ({ open, onClose, onConfirmed, prefill, onSavePrefill, initialCategory }) => {
+export const RegistrationModal = ({ open, onClose, onConfirmed, onProceed, prefill, onSavePrefill, initialCategory }) => {
   const [phase, setPhase] = useState("idle");
-  const [reg, setReg] = useState(null);
-  const [checkout, setCheckout] = useState(null);
   const [error, setError] = useState("");
   const [cfg, setCfg] = useState(null);
-  const [method, setMethod] = useState("upi");
   const defaults = prefill
     ? { ...prefill, ...(initialCategory ? { category: initialCategory } : {}), accommodation: null }
     : { ...EMPTY, category: initialCategory || "" };
@@ -161,78 +138,6 @@ export const RegistrationModal = ({ open, onClose, onConfirmed, prefill, onSaveP
   const disabledReason = combo?.reason || (catConfig && !catConfig.checkout_enabled ? catConfig.reason : "") || "";
   const comboTotal = combo && combo.enabled && combo.total != null ? fmt(combo.total, combo.currency) : null;
 
-  const startCheckout = async (r) => {
-    const ck = await createCheckout(r.id);
-    if (ck.mode === "already") {
-      onConfirmed(ck.reg);
-      return;
-    }
-    if (ck.mode === "disabled") {
-      setPhase("idle");
-      setError(ck.reason || NOT_AVAILABLE);
-      return;
-    }
-    setCheckout(ck);
-    if (ck.mode === "razorpay") {
-      setPhase("gateway");
-      const ok = await loadRazorpay();
-      if (!ok) {
-        setPhase("failed");
-        setError("Could not reach the payment gateway. Check your connection and retry.");
-        return;
-      }
-      const rzp = new window.Razorpay({
-        key: ck.key_id,
-        amount: ck.amount,
-        currency: ck.currency,
-        name: "SICT National Summit 2027",
-        description: `Registration ${ck.pass_id}`,
-        order_id: ck.order_id,
-        prefill: { name: ck.name, email: ck.email, contact: ck.contact },
-        theme: { color: "#DA1F33" },
-        handler: (res) => handleVerify(res),
-        modal: { ondismiss: () => setPhase("dismissed") }
-      });
-      rzp.on("payment.failed", () => {
-        setPhase("failed");
-        setError("The payment failed or was declined. Your registration is saved — retry without creating a duplicate.");
-      });
-      rzp.open();
-    } else {
-      setPhase("checkout-test");
-    }
-  };
-
-  const handleVerify = async (res) => {
-    setPhase("verifying");
-    try {
-      const r = await verifyPayment(reg.id, {
-        razorpay_order_id: res.razorpay_order_id,
-        razorpay_payment_id: res.razorpay_payment_id,
-        razorpay_signature: res.razorpay_signature
-      });
-      onConfirmed(r);
-    } catch (e) {
-      setPhase("failed");
-      setError(friendly(e));
-    }
-  };
-
-  const runTestPay = async (outcome) => {
-    setPhase("verifying");
-    try {
-      const r = await testPay(reg.id, outcome);
-      if (r.status === "confirmed") onConfirmed(r);
-      else {
-        setPhase("failed");
-        setError(r.last_error || "Payment declined. Your registration is saved — retry without creating a duplicate.");
-      }
-    } catch (e) {
-      setPhase("failed");
-      setError(friendly(e));
-    }
-  };
-
   const submit = async (values) => {
     setError("");
     setPhase("creating");
@@ -252,32 +157,34 @@ export const RegistrationModal = ({ open, onClose, onConfirmed, prefill, onSaveP
         email: values.email.trim(),
         mobile: values.mobile
       });
-      setReg(r);
       if (r.already_confirmed) {
         onConfirmed(r);
         return;
       }
-      await startCheckout(r);
+      const ck = await createCheckout(r.id);
+      if (ck.mode === "already") {
+        onConfirmed(ck.reg);
+        return;
+      }
+      if (ck.mode === "disabled") {
+        setError(ck.reason || NOT_AVAILABLE);
+        setPhase("idle");
+        return;
+      }
+      onProceed({ reg: r, checkout: ck });
     } catch (e) {
       setError(friendly(e));
       setPhase("idle");
     }
   };
 
-  const retry = () =>
-    reg &&
-    startCheckout(reg).catch((e) => {
-      setError(friendly(e));
-      setPhase("failed");
-    });
-
-  const busy = phase === "creating" || phase === "gateway" || phase === "verifying";
+  const busy = phase === "creating";
 
   return (
     <div
       data-testid="registration-modal"
       className="fixed inset-0 z-[100] flex items-end bg-navy-900/50 p-0 backdrop-blur-sm sm:items-center sm:p-6"
-      onClick={(e) => e.target === e.currentTarget && phase !== "creating" && phase !== "gateway" && phase !== "verifying" && onClose()}
+      onClick={(e) => e.target === e.currentTarget && !busy && onClose()}
     >
       <motion.div
         role="dialog"
@@ -314,31 +221,10 @@ export const RegistrationModal = ({ open, onClose, onConfirmed, prefill, onSaveP
           </div>
         )}
 
-        {(phase === "failed" || phase === "dismissed") && (
-          <div className="mt-4 flex flex-col gap-2 sm:flex-row">
-            <button
-              type="button"
-              data-testid="payment-retry-button"
-              onClick={retry}
-              className="flex-1 rounded-full border border-skyblue/60 bg-skyblue/10 py-3 text-sm font-extrabold text-skyblue-deep transition hover:bg-skyblue/20"
-            >
-              {phase === "dismissed" ? "Resume payment" : "Retry payment"}
-            </button>
-            <button
-              type="button"
-              data-testid="edit-details-button"
-              onClick={() => setPhase("idle")}
-              className="flex-1 rounded-full border border-[#E3EAF3] py-3 text-sm font-bold text-navy-900 transition hover:border-skyblue hover:text-skyblue-deep"
-            >
-              Edit details
-            </button>
-          </div>
-        )}
-
         <form
           data-testid="registration-form"
           onSubmit={handleSubmit(submit)}
-          className={`mt-6 space-y-4 ${(phase === "failed" || phase === "dismissed") ? "hidden" : ""}`}
+          className="mt-6 space-y-4"
         >
           <Field label="Full Name" error={errors.full_name}>
             <input
@@ -504,12 +390,9 @@ export const RegistrationModal = ({ open, onClose, onConfirmed, prefill, onSaveP
             disabled={busy || checkoutUnavailable}
             className="mt-2 w-full rounded-full bg-crimson py-4 text-base font-extrabold text-white shadow-[0_16px_40px_-12px_rgba(218,31,51,0.6)] transition-transform duration-200 hover:scale-[1.02] hover:bg-crimson-bright active:scale-95 disabled:cursor-not-allowed disabled:opacity-60"
           >
-            {phase === "creating" && "Creating your registration…"}
-            {phase === "gateway" && "Opening secure checkout…"}
-            {phase === "verifying" && "Verifying payment…"}
-            {!busy && checkoutUnavailable && "Pay Now"}
-            {!busy && !checkoutUnavailable && comboTotal && `Pay Now ${comboTotal}`}
-            {!busy && !checkoutUnavailable && !comboTotal && "Pay Now"}
+            {busy && "Creating your registration…"}
+            {!busy && comboTotal && `Pay Now ${comboTotal}`}
+            {!busy && !comboTotal && "Pay Now"}
           </button>
 
           <p className="flex items-center justify-center gap-2 text-center text-xs text-slate-500">
@@ -517,102 +400,6 @@ export const RegistrationModal = ({ open, onClose, onConfirmed, prefill, onSaveP
           </p>
         </form>
       </motion.div>
-
-      <AnimatePresence>
-        {phase === "checkout-test" && checkout && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[110] grid place-items-center bg-navy-900/60 p-4 backdrop-blur-sm"
-          >
-            <motion.div
-              data-testid="razorpay-checkout-modal"
-              initial={{ scale: 0.94, y: 16 }}
-              animate={{ scale: 1, y: 0 }}
-              exit={{ scale: 0.94, y: 16 }}
-              transition={{ type: "spring", stiffness: 300, damping: 26 }}
-              className="w-full max-w-sm rounded-2xl border border-[#E3EAF3] bg-white p-6"
-            >
-              <div className="flex items-start justify-between">
-                <div>
-                  <p className="text-xs font-bold uppercase tracking-[0.2em] text-amber-500">Test checkout · no real money</p>
-                  <p className="mt-1 text-lg font-extrabold text-navy-900">SICT Summit Registration</p>
-                </div>
-                <button
-                  data-testid="checkout-close-button"
-                  onClick={() => setPhase("dismissed")}
-                  className="rounded-full p-2 text-slate-400 transition hover:bg-mist hover:text-navy-900"
-                  aria-label="Close checkout"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-
-              <div className="mt-5 rounded-xl border border-[#E3EAF3] bg-mist p-4">
-                {checkout.breakdown?.accommodation_label && (
-                  <div className="flex items-center justify-between text-sm text-slate-600">
-                    <span>Accommodation</span>
-                    <span className="font-bold text-navy-900">{checkout.breakdown.accommodation_label}</span>
-                  </div>
-                )}
-                <div className="mt-1 flex items-center justify-between text-sm text-slate-600">
-                  <span>Subtotal</span>
-                  <span className="font-bold text-navy-900">{fmt(checkout.breakdown.base, checkout.currency)}</span>
-                </div>
-                {checkout.breakdown.tax_rate != null && (
-                  <div className="mt-1 flex items-center justify-between text-sm text-slate-600">
-                    <span>{checkout.breakdown.tax_label} ({checkout.breakdown.tax_rate}%)</span>
-                    <span className="font-bold text-navy-900">{fmt(checkout.breakdown.tax_amount, checkout.currency)}</span>
-                  </div>
-                )}
-                <div className="mt-2 flex items-center justify-between border-t border-[#E3EAF3] pt-2 text-sm text-slate-600">
-                  <span>Total payable</span>
-                  <span className="text-2xl font-black italic text-navy-900">{fmt(checkout.breakdown.total, checkout.currency)}</span>
-                </div>
-                <p className="mt-2 font-mono text-xs text-slate-500">Ref: {checkout.pass_id}</p>
-              </div>
-
-              <div className="mt-4 grid grid-cols-3 gap-2">
-                {[
-                  { id: "upi", icon: Smartphone, label: "UPI" },
-                  { id: "card", icon: CreditCard, label: "Card" },
-                  { id: "netbanking", icon: Landmark, label: "NetBanking" }
-                ].map(({ id, icon: Icon, label }) => (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => setMethod(id)}
-                    className={`flex flex-col items-center gap-1.5 rounded-xl border px-2 py-3 text-xs font-bold transition ${
-                      method === id
-                        ? "border-skyblue bg-skyblue/10 text-skyblue-deep"
-                        : "border-[#E3EAF3] bg-white text-slate-500 hover:border-slate-300"
-                    }`}
-                  >
-                    <Icon className="h-4 w-4" /> {label}
-                  </button>
-                ))}
-              </div>
-
-              <button
-                data-testid="razorpay-confirm-pay-button"
-                onClick={() => runTestPay("success")}
-                disabled={phase === "verifying"}
-                className="mt-5 w-full rounded-full bg-crimson py-3.5 text-base font-extrabold text-white transition hover:bg-crimson-bright disabled:opacity-60"
-              >
-                {phase === "verifying" ? "Processing…" : `Pay ${fmt(checkout.breakdown.total, checkout.currency)}`}
-              </button>
-              <button
-                type="button"
-                onClick={() => runTestPay("failure")}
-                className="mt-3 w-full text-center text-xs font-semibold text-slate-400 underline transition hover:text-slate-600"
-              >
-                Simulate a failed payment (to preview the retry flow)
-              </button>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
     </div>
   );
 };

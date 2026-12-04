@@ -5,6 +5,7 @@ import { Hero } from "@/components/sict/Hero";
 import { Marquee } from "@/components/sict/Marquee";
 import { Details } from "@/components/sict/Details";
 import { RegistrationSection, RegistrationModal } from "@/components/sict/RegistrationForm";
+import { PaymentPage } from "@/components/sict/PaymentPage";
 import { Confirmation } from "@/components/sict/Confirmation";
 import { SICTLogo } from "@/components/sict/brand";
 import { SwooshBottom } from "@/components/sict/motifs";
@@ -13,6 +14,7 @@ import { EVENT } from "@/constants/event";
 export default function Home() {
   useLenis();
   const [confirmed, setConfirmed] = useState(null);
+  const [payment, setPayment] = useState(null);
   const [modal, setModal] = useState({ open: false, category: null });
   const [prefill, setPrefill] = useState(null);
 
@@ -20,6 +22,16 @@ export default function Home() {
   const closeModal = () => setModal({ open: false, category: null });
 
   if (confirmed) return <Confirmation reg={confirmed} onBack={() => setConfirmed(null)} />;
+
+  if (payment) {
+    return (
+      <PaymentPage
+        data={payment}
+        onConfirmed={setConfirmed}
+        onCancel={() => setPayment(null)}
+      />
+    );
+  }
 
   return (
     <div className="relative min-h-screen overflow-x-clip bg-white font-sans text-navy-900">
@@ -59,9 +71,10 @@ export default function Home() {
           open={modal.open}
           initialCategory={modal.category}
           onClose={closeModal}
-          onConfirmed={(r) => {
+          onConfirmed={setConfirmed}
+          onProceed={(data) => {
             closeModal();
-            setConfirmed(r);
+            setPayment(data);
           }}
           prefill={prefill}
           onSavePrefill={setPrefill}
