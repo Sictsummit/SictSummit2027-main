@@ -9,7 +9,7 @@ export const EVENT = {
   directionsUrl:
     "https://www.google.com/maps/dir//Fortune+Murali+Park,+Revenue+Colony+Park,+Sidhartha+Nagar,+Labbipet,+Vijayawada,+Andhra+Pradesh+520010/data=!4m6!4m5!1m1!4e2!1m2!1m1!1s0x3a35faba9c07dfa7:0xf4b334e5749f57d1?sa=X&ved=1t:707&ictx=111",
   venuePhotoUrl:
-    "https://customer-assets-m6fa6gv7.emergentagent.net/job_event-poster-rsvp--2r99in6r/artifacts/4bd5ad83a499c2ca_image.png",
+    "https://customer-assets-m6fa6gv7.emergentagent.net/job_event-poster-rsvp--2r99in6r/artifacts/6a98462d0b3d9e57_image.png",
   venueLogoUrl:
     "https://customer-assets-m6fa6gv7.emergentagent.net/job_event-poster-rsvp--2r99in6r/artifacts/da2787a256fd0bfd_image.png",
   countdownTarget: "2027-01-29T09:00:00+05:30",

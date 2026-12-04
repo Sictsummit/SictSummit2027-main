@@ -60,6 +60,9 @@ Build a mobile-first event registration page using the attached poster (SICT Nat
 - Server: amount+currency computed from final selection, tax applied once, stored on the registration and re-verified at payment verification; retries stay on the same record
 - Verified: curl matrix (all 9 priced combos + disabled combos + clearing rule + fail→retry→confirm) and desktop/mobile UI (student flow hides accommodation and shows Pay Now ₹2,360; CVT Without shows Pay Now ₹5,900 with identical checkout; category change resets radios + total; both disabled notes correct). No testing_agent tool exists in this environment — verified end-to-end via API + browser automation
 
+## Update (2026-12-04) — venue photo replaced (user revision 6)
+- Venue card photo swapped to the newly uploaded daytime hotel photo (served from public asset URL 6a98462d); loads on desktop + mobile, no layout overflow
+
 ## Flags for the owner
 - Industry Partner: fee + accommodation rules unconfirmed → checkout disabled until the organizer confirms
 - International Delegate: priced (USD 236 / USD 177) but checkout disabled until USD is verified on the merchant Razorpay account and keys are added
