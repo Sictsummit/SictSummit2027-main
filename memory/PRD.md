@@ -82,6 +82,14 @@ Build a mobile-first event registration page using the attached poster (SICT Nat
 - curl re-verified: checkout ₹5,900 INR → pay success with Net Banking persisted → duplicate payment idempotent (method unchanged)
 - Razorpay keys: secure card skipped again (7th) → real gateway checkout still blocked; code is ready and auto-activates when RAZORPAY_KEY_ID + RAZORPAY_KEY_SECRET are saved
 
+## Update (2026-12-07) — student options, experience removal, ₹5,900 root-cause fix (user revision 10)
+- Student category now shows accommodation options like every other category: "With Accommodation" ₹5,900 (₹5,000 + 18% GST — derived from the site-wide pattern of a flat ₹3,000 stay component; organizer to confirm) and "Student – Without Accommodation" ₹2,360 (₹2,000 + GST — organizer-confirmed)
+- "Years of Experience" is completely hidden and not collected for Student registrations (sent as 0); it still appears and is required for all other categories (shouldUnregister added so hidden fields never block submit)
+- ₹5,900-everywhere bug root cause: re-submitting the form with an email that already had a CONFIRMED registration silently returned the old paid record — showing its old amount and "Payment Successful" regardless of the newly selected category — and even relabeled its accommodation without updating the fee (this corrupted layapolavarapu121@gmail.com to with+₹5,900; DB repaired to the truthful without-accommodation)
+- Fix: different category/accommodation on a paid email returns different_selection=true → UI shows an amber duplicate notice (existing Registration ID, category, paid amount) and never opens the payment page; the paid record is never modified; same-selection re-submission still shows the pass (view-pass); legacy records with retired category names are renewed + fee backfilled only when the record has none
+- Amount flow remains fully server-calculated: /api/event pricing → Pay Now label → create_checkout order/breakdown → gateway amount are all the same computed value per category+accommodation; no hardcoded amounts
+- Testing: main-agent curl matrix (all 6 enabled combos, disabled combos, duplicate flags, laya consistency) + browser checks (student form desktop/mobile, duplicate notice, mobile payment ₹2,360) + testing_agent full regression: 12/12 backend pytest + 6/6 frontend flows passed, 0 issues (report /app/test_reports/iteration_1.json, suite /app/backend/tests/test_sict_registration.py)
+
 ## Flags for the owner
 - Industry Partner: fee + accommodation rules unconfirmed → checkout disabled until the organizer confirms
 - International Delegate: priced (USD 236 / USD 177) but checkout disabled until USD is verified on the merchant Razorpay account and keys are added

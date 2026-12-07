@@ -1,0 +1,24 @@
+{
+  "summary": "End-to-end regression of SICT 2027 registration & payment flows per review request. 12 backend pytest cases + 6 frontend Playwright flows covering: student form (accommodation radios shown, Years of Experience hidden, correct Pay Now totals ₹2,360 / ₹5,900, switching back to CVT re-shows experience); full student flow (form → payment ₹2,360 with ₹2,000+₹360 GST breakdown → confirmation with all delegate fields, PDF + Print buttons); amount matrix for all 6 enabled category/accommodation combos; duplicate handling on layapolavarapu121@gmail.com (different selection shows amber duplicate notice with existing SICT27-8X4XRA pass id and ₹5,900 paid, payment page NOT opened; original record untouched; same-selection re-submit shows confirmation view-pass); payment status honesty (no 'Payment Successful' before Proceed to Pay); failure + retry (simulate failure → payment-failed-alert → retry → confirmation with UPI method); disabled categories (Industry Partner + International Delegate show amber note and disabled submit); mobile 390px no horizontal overflow on home/form/payment/confirmation. All 12 backend tests passed; all 6 frontend flows passed.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": [
+    "/app/backend/tests/test_sict_registration.py",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "server.py line 342-347: on a stale confirmed record with no fee_amount, backend adopts payload accommodation to compute fee. This path is guarded by 'not reg.fee_amount' so it does not affect normal paid records, but worth noting that a different_selection flagged response includes the originally paid fee_amount/category — UI correctly uses this. Safe.",
+    "RegistrationForm.js duplicate notice copy includes pass id, category and paid amount — good. No issue.",
+    "ACCOMMODATION_EXEMPT is an empty list; the branch at server.py line 331/369 is dead code. Harmless but can be removed.",
+    "FEE_RULES is defined as a module-level constant — organizer-adjustable per spec but currently requires a code deploy. Not in scope."
+  ],
+  "updated_files": ["/app/backend/tests/test_sict_registration.py"],
+  "success_rate": {"backend": "100% (12/12)", "frontend": "100% (6/6 flows)"},
+  "test_credentials": "N/A — no auth in this app",
+  "seed_data_creation": "Created ~8 TEST_ prefixed test registrations with example.com emails via form/API. Did not delete (no admin delete endpoint exposed and task rules allow leaving TEST_ records). The laya record was read-only verified (still CVT without_accommodation ₹5,900 paid).",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Backend regression suite at /app/backend/tests/test_sict_registration.py covers event config, all 6 price combos, student full flow, duplicate handling (same + different selection), laya record consistency, and failure+retry. Reuse as-is. Student pricing: without=₹2,360 (200000+36000 paise), with=₹5,900 (500000+90000 paise). All testids verified in RegistrationForm.js, PaymentPage.js, Confirmation.js.",
+  "rca of the issue": "Pre-existing bug (checkout always showing ₹5,900 and silent view-pass on duplicate emails) is fully fixed. Verified: different-category submission on paid email returns different_selection=true from /api/registrations, UI renders registration-duplicate-notice with amber styling, payment page is not shown, and the paid DB record remains unmodified (confirmed via GET /api/registrations/{id})."
+}
