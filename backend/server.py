@@ -35,7 +35,7 @@ INR, USD = "INR", "USD"
 GST_RATE = float(os.environ.get('GST_RATE', '18'))
 
 # Categories that do NOT get the accommodation choice
-ACCOMMODATION_EXEMPT = ["Student-Cardiovascular Technology"]
+ACCOMMODATION_EXEMPT = []
 
 FEE_RULES = {
     "Cardiovascular Technologist": [
@@ -46,8 +46,11 @@ FEE_RULES = {
         {"id": "with_accommodation", "label": "With Accommodation", "amount": 800000, "currency": INR, "enabled": True},
         {"id": "without_accommodation", "label": "Without Accommodation", "amount": 500000, "currency": INR, "enabled": True},
     ],
+    # Student without accommodation keeps the configured student fee (₹2,000 + 18% GST = ₹2,360);
+    # with accommodation adds the same ₹3,000 stay component as every other category (₹5,000 + GST = ₹5,900)
     "Student-Cardiovascular Technology": [
-        {"id": "standard", "label": None, "amount": 200000, "currency": INR, "enabled": True},
+        {"id": "with_accommodation", "label": "With Accommodation", "amount": 500000, "currency": INR, "enabled": True},
+        {"id": "without_accommodation", "label": "Without Accommodation", "amount": 200000, "currency": INR, "enabled": True},
     ],
     "International Delegate": [
         {"id": "with_accommodation", "label": "With Accommodation", "amount": 20000, "currency": USD, "enabled": False,
@@ -193,6 +196,7 @@ class Registration(BaseModel):
     payment_id: str | None = None
     last_error: str | None = None
     already_confirmed: bool = False
+    different_selection: bool = False
     created_at: str = Field(default_factory=now_iso)
     updated_at: str = Field(default_factory=now_iso)
 
@@ -306,10 +310,9 @@ async def create_registration(payload: RegistrationCreate):
     confirmed = await db.registrations.find_one({"email": email, "status": "confirmed"}, {"_id": 0})
     if confirmed:
         reg = reg_from_doc(confirmed)
-        reg.already_confirmed = True
-
         detail_updates = {}
-        for field in ("full_name", "hospital", "designation", "category", "area_of_interest", "city", "state", "country", "mobile"):
+        # complete details missing on records created before the full form existed (never overwrite existing values)
+        for field in ("full_name", "hospital", "designation", "area_of_interest", "city", "state", "country", "mobile"):
             new_val = getattr(payload, field)
             old_val = getattr(reg, field, "") or ""
             if new_val and str(new_val).strip() and not str(old_val).strip():
@@ -317,15 +320,20 @@ async def create_registration(payload: RegistrationCreate):
         if payload.years_experience and not reg.years_experience:
             detail_updates["years_experience"] = payload.years_experience
 
+        # records created under retired category names are renewed to the submitted category
+        if reg.category not in FEE_RULES:
+            detail_updates["category"] = payload.category
         new_category = detail_updates.get("category", reg.category)
         options = options_for(new_category or "") or []
         valid_ids = [o["id"] for o in options]
+
+        # keep the option the delegate actually paid for; adopt a selection only when the record has none
         if new_category in ACCOMMODATION_EXEMPT or not options:
             acc_effective = None
-        elif payload.accommodation in valid_ids:
-            acc_effective = payload.accommodation
         elif reg.accommodation in valid_ids:
             acc_effective = reg.accommodation
+        elif payload.accommodation in valid_ids:
+            acc_effective = payload.accommodation
         else:
             acc_effective = None
         if acc_effective != reg.accommodation:
@@ -345,7 +353,13 @@ async def create_registration(payload: RegistrationCreate):
             detail_updates["updated_at"] = now_iso()
             await db.registrations.update_one({"id": reg.id}, {"$set": detail_updates})
             reg = reg_from_doc({**confirmed, **detail_updates})
+
         reg.already_confirmed = True
+        # a different category/accommodation on an already-paid email is a new registration attempt,
+        # not an update — flag it so the UI shows a clear notice instead of the existing confirmation
+        sel_options = options_for(payload.category) or []
+        sel_acc = payload.accommodation if payload.accommodation in [o["id"] for o in sel_options] else None
+        reg.different_selection = payload.category != reg.category or sel_acc != reg.accommodation
         return reg
 
     updates = payload.model_dump(exclude={"email"})

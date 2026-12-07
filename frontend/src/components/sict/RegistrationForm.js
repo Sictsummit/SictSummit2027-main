@@ -94,11 +94,12 @@ const SelectWrap = ({ testid, value, children, ...rest }) => (
 export const RegistrationModal = ({ open, onClose, onConfirmed, onProceed, prefill, onSavePrefill, initialCategory }) => {
   const [phase, setPhase] = useState("idle");
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [cfg, setCfg] = useState(null);
   const defaults = prefill
     ? { ...prefill, ...(initialCategory ? { category: initialCategory } : {}), accommodation: null }
     : { ...EMPTY, category: initialCategory || "" };
-  const { register, handleSubmit, watch, setValue, formState: { errors } } = useForm({ defaultValues: defaults });
+  const { register, handleSubmit, watch, setValue, formState: { errors } } = useForm({ defaultValues: defaults, shouldUnregister: true });
 
   useEffect(() => {
     if (open) {
@@ -114,12 +115,9 @@ export const RegistrationModal = ({ open, onClose, onConfirmed, onProceed, prefi
   const country = watch("country");
   const accommodation = watch("accommodation");
 
+  const isStudent = category === "Student-Cardiovascular Technology";
   const catConfig = cfg?.categories?.find((c) => c.name === category);
-  const requiresAcc = category
-    ? catConfig
-      ? catConfig.requires_accommodation
-      : category !== "Student-Cardiovascular Technology"
-    : false;
+  const requiresAcc = category ? (catConfig ? catConfig.requires_accommodation : true) : false;
 
   useEffect(() => {
     if (open) setValue("accommodation", null);
@@ -140,6 +138,7 @@ export const RegistrationModal = ({ open, onClose, onConfirmed, onProceed, prefi
 
   const submit = async (values) => {
     setError("");
+    setNotice("");
     setPhase("creating");
     onSavePrefill(values);
     try {
@@ -148,7 +147,7 @@ export const RegistrationModal = ({ open, onClose, onConfirmed, onProceed, prefi
         hospital: values.hospital.trim(),
         designation: values.designation.trim(),
         category: values.category,
-        years_experience: Number(values.years_experience),
+        years_experience: isStudent ? 0 : Number(values.years_experience),
         area_of_interest: values.area_of_interest,
         accommodation: values.accommodation || null,
         city: values.city.trim(),
@@ -158,6 +157,12 @@ export const RegistrationModal = ({ open, onClose, onConfirmed, onProceed, prefi
         mobile: values.mobile
       });
       if (r.already_confirmed) {
+        if (r.different_selection) {
+          const paid = r.fee_amount ? ` — ${fmt(r.fee_amount, r.currency)} paid` : "";
+          setNotice(`This email already has a confirmed registration: ${r.pass_id}, ${r.category}${paid}. Each email can register only once. To register another delegate, please use a different email address, or contact the organizing committee to change your registration.`);
+          setPhase("idle");
+          return;
+        }
         onConfirmed(r);
         return;
       }
@@ -218,6 +223,13 @@ export const RegistrationModal = ({ open, onClose, onConfirmed, onProceed, prefi
           <div role="alert" data-testid="payment-failed-alert" className="mt-5 flex items-start gap-3 rounded-xl border border-crimson/30 bg-crimson/5 p-4 text-sm text-navy-900">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-crimson" />
             <p>{error}</p>
+          </div>
+        )}
+
+        {notice && (
+          <div role="status" data-testid="registration-duplicate-notice" className="mt-5 flex items-start gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm font-semibold text-amber-700">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+            <p>{notice}</p>
           </div>
         )}
 
@@ -286,24 +298,7 @@ export const RegistrationModal = ({ open, onClose, onConfirmed, onProceed, prefi
             </Field>
           )}
 
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Years of Experience" error={errors.years_experience}>
-              <input
-                type="number"
-                min="0"
-                step="1"
-                inputMode="numeric"
-                data-testid="registration-input-experience"
-                className={inputCls}
-                placeholder="e.g. 0"
-                {...register("years_experience", {
-                  required: "Years of experience is required",
-                  validate: (v) =>
-                    (v !== "" && Number.isInteger(Number(v)) && Number(v) >= 0 && Number(v) <= 70) ||
-                    "Enter a whole number between 0 and 70"
-                })}
-              />
-            </Field>
+          {isStudent ? (
             <Field label="Area of Interest" error={errors.area_of_interest}>
               <SelectWrap
                 testid="registration-input-area"
@@ -316,7 +311,39 @@ export const RegistrationModal = ({ open, onClose, onConfirmed, onProceed, prefi
                 ))}
               </SelectWrap>
             </Field>
-          </div>
+          ) : (
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="Years of Experience" error={errors.years_experience}>
+                <input
+                  type="number"
+                  min="0"
+                  step="1"
+                  inputMode="numeric"
+                  data-testid="registration-input-experience"
+                  className={inputCls}
+                  placeholder="e.g. 0"
+                  {...register("years_experience", {
+                    required: "Years of experience is required",
+                    validate: (v) =>
+                      (v !== "" && Number.isInteger(Number(v)) && Number(v) >= 0 && Number(v) <= 70) ||
+                      "Enter a whole number between 0 and 70"
+                  })}
+                />
+              </Field>
+              <Field label="Area of Interest" error={errors.area_of_interest}>
+                <SelectWrap
+                  testid="registration-input-area"
+                  value={watch("area_of_interest")}
+                  {...register("area_of_interest", { required: "Please select an area of interest" })}
+                >
+                  <option value="">Select an area of interest</option>
+                  {EVENT.areaOptions.map((a) => (
+                    <option key={a} value={a}>{a}</option>
+                  ))}
+                </SelectWrap>
+              </Field>
+            </div>
+          )}
 
           <div className="grid gap-4 sm:grid-cols-3">
             <Field label="City" error={errors.city}>
