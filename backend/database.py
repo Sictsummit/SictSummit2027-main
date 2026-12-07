@@ -1,0 +1,102 @@
+import logging
+import os
+from datetime import datetime, timezone
+from pathlib import Path
+
+from dotenv import load_dotenv
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+
+from models import RegistrationRow
+
+load_dotenv(Path(__file__).parent / '.env')
+
+logger = logging.getLogger(__name__)
+
+DATABASE_URL = os.environ.get('DATABASE_URL')
+
+engine = None
+AsyncSessionLocal = None
+if DATABASE_URL:
+    engine = create_async_engine(
+        DATABASE_URL.replace('postgresql://', 'postgresql+asyncpg://'),
+        pool_size=5,
+        max_overflow=5,
+        pool_timeout=30,
+        pool_recycle=1800,
+        pool_pre_ping=False,
+        echo=False,
+        connect_args={"statement_cache_size": 0},  # required for the Supabase transaction pooler
+    )
+    AsyncSessionLocal = async_sessionmaker(bind=engine, class_=AsyncSession, expire_on_commit=False)
+else:
+    logger.warning("DATABASE_URL not configured — Supabase registration sync is disabled")
+
+ACC_LABELS = {"with_accommodation": "With Accommodation", "without_accommodation": "Without Accommodation"}
+
+
+def _parse_dt(value: str | None) -> datetime | None:
+    if not value:
+        return None
+    try:
+        return datetime.fromisoformat(str(value).replace('Z', '+00:00'))
+    except ValueError:
+        return None
+
+
+async def upsert_registration(reg, pricing: dict) -> bool:
+    """Mirror a registration (and its latest payment/email state) into Supabase.
+
+    Never raises: a Supabase outage must not lose or break a registration.
+    """
+    if AsyncSessionLocal is None:
+        return False
+    try:
+        ticket_type = ACC_LABELS.get(reg.accommodation or "", "Standard")
+        row = RegistrationRow(
+            id=reg.id,
+            pass_id=reg.pass_id,
+            full_name=reg.full_name,
+            email=reg.email,
+            mobile=reg.mobile,
+            hospital=reg.hospital,
+            designation=reg.designation,
+            category=reg.category,
+            ticket_type=ticket_type,
+            years_experience=reg.years_experience or 0,
+            area_of_interest=reg.area_of_interest,
+            city=reg.city,
+            state=reg.state,
+            country=reg.country,
+            number_of_delegates=1,
+            selected_options={
+                "accommodation": ticket_type,
+                "area_of_interest": reg.area_of_interest,
+                "years_experience": reg.years_experience or 0,
+                "city": reg.city,
+                "state": reg.state,
+                "country": reg.country,
+            },
+            base_amount=int(pricing.get("base", 0)),
+            tax_label=str(pricing.get("tax_label", "")),
+            tax_rate=int(pricing.get("tax_rate", 18)),
+            tax_amount=int(pricing.get("tax_amount", 0)),
+            total_amount=int(reg.fee_amount or pricing.get("total", 0)),
+            currency=reg.currency or "INR",
+            registration_status=reg.status,
+            payment_mode=reg.payment_mode,
+            payment_method=reg.payment_method,
+            payment_reference=reg.payment_id,
+            email_status=reg.email_status,
+            email_error=reg.email_error,
+            email_provider_id=reg.email_provider_id,
+            email_sent_at=_parse_dt(reg.email_sent_at),
+            registration_date=_parse_dt(reg.created_at) or datetime.now(timezone.utc),
+            updated_at=datetime.now(timezone.utc),
+        )
+        async with AsyncSessionLocal() as session:
+            await session.merge(row)
+            await session.commit()
+        return True
+    except Exception as exc:
+        logger.error("Supabase sync failed for %s: %s", getattr(reg, 'pass_id', '?'), exc)
+        return False

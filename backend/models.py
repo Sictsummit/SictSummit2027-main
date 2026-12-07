@@ -1,0 +1,47 @@
+from datetime import datetime
+
+from sqlalchemy import BigInteger, DateTime, Integer, JSON, String, Text
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class RegistrationRow(Base):
+    """Mirror of one delegate registration (SICT National Summit 2027)."""
+
+    __tablename__ = "registrations"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    pass_id: Mapped[str] = mapped_column(String(32), unique=True, index=True)
+    full_name: Mapped[str] = mapped_column(String(120))
+    email: Mapped[str] = mapped_column(String(255), index=True)
+    mobile: Mapped[str] = mapped_column(String(24))
+    hospital: Mapped[str] = mapped_column(String(160))
+    designation: Mapped[str] = mapped_column(String(120))
+    category: Mapped[str] = mapped_column(String(80), index=True)
+    ticket_type: Mapped[str] = mapped_column(String(80))
+    years_experience: Mapped[int] = mapped_column(Integer, default=0)
+    area_of_interest: Mapped[str] = mapped_column(String(80))
+    city: Mapped[str] = mapped_column(String(100))
+    state: Mapped[str] = mapped_column(String(100))
+    country: Mapped[str] = mapped_column(String(100))
+    number_of_delegates: Mapped[int] = mapped_column(Integer, default=1)
+    selected_options: Mapped[dict] = mapped_column(JSON, default=dict)
+    base_amount: Mapped[int] = mapped_column(BigInteger, default=0)
+    tax_label: Mapped[str] = mapped_column(String(20), default="")
+    tax_rate: Mapped[int] = mapped_column(Integer, default=18)
+    tax_amount: Mapped[int] = mapped_column(BigInteger, default=0)
+    total_amount: Mapped[int] = mapped_column(BigInteger, default=0)
+    currency: Mapped[str] = mapped_column(String(8), default="INR")
+    registration_status: Mapped[str] = mapped_column(String(32), default="pending_payment", index=True)
+    payment_mode: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    payment_method: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    payment_reference: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    email_status: Mapped[str] = mapped_column(String(16), default="pending")
+    email_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    email_provider_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    email_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    registration_date: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

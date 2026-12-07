@@ -1,0 +1,245 @@
+import ipaddress
+import logging
+import os
+import re
+from datetime import datetime, timedelta, timezone
+from html import escape
+from html.parser import HTMLParser
+from pathlib import Path
+from urllib.parse import urlparse
+
+import httpx
+from dotenv import load_dotenv
+
+load_dotenv(Path(__file__).parent / '.env')
+
+logger = logging.getLogger(__name__)
+
+# Emergent managed email proxy. This is a CONSTANT — never read it from
+# os.environ, so it survives deployment.
+EMAIL_BASE_URL = "https://integrations.emergentagent.com"
+EMAIL_KEY = os.environ["EMERGENT_EMAIL_KEY"]
+EMAIL_FROM_NAME = os.environ["EMAIL_FROM_NAME"]
+
+EVENT_NAME = "SICT National Summit 2027"
+EMAIL_SUBJECT = f"Registration Confirmation – {EVENT_NAME}"
+EVENT_ORGANIZER = "Society of Invasive Cardiovascular Technologists (SICT)"
+EVENT_VENUE = "Fortune Murali Park, Vijayawada"
+EVENT_DATES = "Jan 29 – 31, 2027"
+CONTACTS = [
+    ("Bala A R V", "+91 90595 00445", "+919059500445"),
+    ("Trivendra", "+91 98856 46585", "+91885646585"),
+    ("Pavan", "+91 77299 11222", "+917729911222"),
+    ("Samuel", "+91 78290 09413", "+917829009413"),
+]
+
+IST = timezone(timedelta(hours=5, minutes=30))
+ACC_LABELS = {"with_accommodation": "With Accommodation", "without_accommodation": "Without Accommodation"}
+STATUS_LABELS = {"pending_payment": "Pending Payment", "confirmed": "Confirmed", "payment_failed": "Payment Failed"}
+
+# ---------------------------------------------------------------------------
+# Guardrail gate (structural defense-in-depth, called on every send)
+# ---------------------------------------------------------------------------
+_SHORTENERS = ("bit.ly", "tinyurl.com", "t.co", "is.gd", "cutt.ly", "goo.gl", "rebrand.ly")
+_CRED_ASK = ("reply with your password", "reply with the code", "send your password", "cvv",
+             "send us your password", "enter your password below", "confirm your card number",
+             "your full card number", "seed phrase", "recovery phrase", "verify your card",
+             "social security number", "confirm your bank details")
+_HOSTISH = re.compile(r"\b(?:https?://)?((?:[a-z0-9-]+\.)+[a-z]{2,})", re.I)
+
+
+def _host_ok(host: str) -> bool:
+    if not host or "xn--" in host:
+        return False
+    try:
+        ipaddress.ip_address(host)
+        return False
+    except ValueError:
+        pass
+    return not any(host == s or host.endswith("." + s) for s in _SHORTENERS)
+
+
+def _same_site(shown: str, real: str) -> bool:
+    return shown == real or real.endswith("." + shown) or shown.endswith("." + real)
+
+
+class _EmailScan(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.tags, self.urls, self.anchors = set(), [], []
+        self._href, self._text = None, []
+
+    def handle_starttag(self, tag, attrs):
+        self.tags.add(tag.lower())
+        self.urls += [v for k, v in attrs if k.lower() in ("href", "src") and v]
+        if tag.lower() == "a":
+            self._href = dict((k.lower(), v) for k, v in attrs).get("href")
+            self._text = []
+
+    def handle_data(self, data):
+        if self._href is not None:
+            self._text.append(data)
+
+    def handle_endtag(self, tag):
+        if tag.lower() == "a" and self._href is not None:
+            self.anchors.append((self._href, "".join(self._text)))
+            self._href, self._text = None, []
+
+
+def _assert_safe_email(subject: str, html: str) -> None:
+    scan = _EmailScan()
+    scan.feed(html)
+    if scan.tags & {"form", "input", "textarea", "select"}:
+        raise ValueError("No forms or input fields in email (G2)")
+    body = f"{subject}\n{html}".lower()
+    for p in _CRED_ASK:
+        if p in body:
+            raise ValueError(f"Email asks the recipient for credentials: {p!r} (G2)")
+    for url in scan.urls:
+        low = url.strip().lower()
+        if low.startswith(("mailto:", "tel:", "cid:", "#")):
+            continue
+        if not low.startswith("https://"):
+            raise ValueError(f"Email links/assets must be absolute https: {url!r} (G3)")
+        host = urlparse(low).hostname or ""
+        if not _host_ok(host) or urlparse(low).username is not None:
+            raise ValueError(f"Shortened, numeric-host or credential-bearing URL: {url!r} (G3)")
+    for href, text in scan.anchors:
+        real = urlparse(href.strip().lower()).hostname or ""
+        if not real:
+            continue
+        for m in _HOSTISH.finditer(text):
+            if not _same_site(m.group(1).lower(), real):
+                raise ValueError(f"Anchor text {m.group(1)!r} ≠ real link host {real!r} (G3)")
+
+
+async def send_email(*, to: str, subject: str, html: str, reply_to: str | None = None) -> str | None:
+    _assert_safe_email(subject, html)
+    payload = {"to": [to], "subject": subject, "html": html, "from_name": EMAIL_FROM_NAME}
+    if reply_to:
+        payload["contact_email"] = reply_to
+    try:
+        async with httpx.AsyncClient(timeout=30) as client:
+            resp = await client.post(
+                f"{EMAIL_BASE_URL}/api/v1/email/send",
+                headers={"X-Email-Key": EMAIL_KEY},
+                json=payload,
+            )
+        resp.raise_for_status()
+        provider_id = resp.json().get("id")
+        logger.info("Email accepted for %s (provider id %s)", to, provider_id)
+        return provider_id
+    except httpx.HTTPStatusError as e:
+        try:
+            code = e.response.json().get("code", "")
+        except ValueError:
+            code = ""
+        if code in ("insufficient_credits", "integration_disabled", "daily_limit_reached"):
+            logger.warning("Email paused: %s (%s): %s", code, e.response.status_code, e.response.json().get("message", ""))
+        else:
+            logger.error("Email send failed: %s %s", e.response.status_code, e.response.text[:400])
+        raise
+    except Exception as e:
+        logger.error("Email send error: %s", e)
+        raise
+
+
+def _fmt(amount_minor: int, currency: str) -> str:
+    if currency == "USD":
+        return f"USD {amount_minor / 100:,.2f}"
+    return f"₹{round(amount_minor / 100):,}"
+
+
+def _ist_date(iso: str | None) -> str:
+    if not iso:
+        return ""
+    try:
+        dt = datetime.fromisoformat(str(iso).replace("Z", "+00:00"))
+        return dt.astimezone(IST).strftime("%d %b %Y, %I:%M %p IST")
+    except ValueError:
+        return str(iso)
+
+
+def registration_email_html(reg, pricing: dict) -> str:
+    ticket = ACC_LABELS.get(reg.accommodation or "", "Standard")
+    status = STATUS_LABELS.get(reg.status, str(reg.status).replace("_", " ").title())
+    individual = _fmt(pricing.get("base", 0), reg.currency or "INR")
+    tax_line = f"{pricing.get('tax_label', 'GST')} ({int(pricing.get('tax_rate', 18))}%) — {_fmt(pricing.get('tax_amount', 0), reg.currency or 'INR')}" if pricing.get("tax_amount") else ""
+    total = _fmt(reg.fee_amount or pricing.get("total", 0), reg.currency or "INR")
+
+    options = [
+        f"Area of Interest: {reg.area_of_interest}",
+        f"Years of Experience: {reg.years_experience}" if reg.years_experience else None,
+        f"City: {reg.city}, State: {reg.state}, Country: {reg.country}",
+    ]
+    options_html = "".join(f"<li style='margin:2px 0;'>{escape(o)}</li>" for o in options if o)
+
+    details = [
+        ("Registration ID", reg.pass_id, True),
+        ("Delegate Name", reg.full_name, False),
+        ("Email Address", reg.email, False),
+        ("Mobile Number", reg.mobile, False),
+        ("Organization", reg.hospital, False),
+        ("Registration Category", reg.category, False),
+        ("Ticket Type", ticket, False),
+        ("Number of Delegates", "1", False),
+    ]
+    rows_html = "".join(
+        f"<tr><td style='padding:8px 12px;font-size:13px;color:#5B6B85;border-bottom:1px solid #E3EAF3;'>{escape(label)}</td>"
+        f"<td style='padding:8px 12px;font-size:13px;font-weight:bold;color:#16336E;border-bottom:1px solid #E3EAF3;text-align:right;'>{escape(str(value))}</td></tr>"
+        for label, value, _ in details
+    )
+
+    contacts_html = " &nbsp;·&nbsp; ".join(
+        f"<a href='tel:{tel}' style='color:#16336E;text-decoration:none;'>{escape(name)}: {escape(display)}</a>"
+        for name, display, tel in CONTACTS
+    )
+
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>{escape(EMAIL_SUBJECT)}</title></head>
+<body style="margin:0;padding:0;background:#F4F8FC;font-family:Arial,Helvetica,sans-serif;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F4F8FC;padding:24px 12px;">
+<tr><td align="center">
+  <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:100%;max-width:600px;background:#FFFFFF;border-radius:16px;overflow:hidden;border:1px solid #E3EAF3;">
+    <tr><td style="background:#16336E;padding:24px 28px;">
+      <p style="margin:0;font-size:11px;letter-spacing:3px;font-weight:bold;color:#9DB8E8;">REGISTRATION CONFIRMATION</p>
+      <p style="margin:6px 0 0 0;font-size:24px;font-weight:bold;color:#FFFFFF;">{escape(EVENT_NAME)}</p>
+      <p style="margin:4px 0 0 0;font-size:13px;color:#C9D8F2;">{escape(EVENT_DATES)} &nbsp;·&nbsp; {escape(EVENT_VENUE)}</p>
+    </td></tr>
+    <tr><td style="padding:24px 28px 8px 28px;">
+      <p style="margin:0;font-size:15px;color:#16336E;">Dear {escape(reg.full_name)},</p>
+      <p style="margin:8px 0 0 0;font-size:14px;line-height:1.6;color:#3D4C63;">Thank you for registering for {escape(EVENT_NAME)}. Your registration has been successfully received. Please find your registration details below.</p>
+    </td></tr>
+    <tr><td style="padding:12px 28px;">
+      <p style="margin:0 0 8px 0;font-size:11px;letter-spacing:2px;font-weight:bold;color:#5B6B85;">REGISTRATION DETAILS</p>
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #E3EAF3;border-radius:10px;background:#FAFCFE;">{rows_html}</table>
+    </td></tr>
+    <tr><td style="padding:4px 28px;">
+      <p style="margin:0 0 8px 0;font-size:11px;letter-spacing:2px;font-weight:bold;color:#5B6B85;">SELECTED OPTIONS</p>
+      <ul style="margin:0;padding-left:20px;font-size:13px;color:#3D4C63;">{options_html}</ul>
+    </td></tr>
+    <tr><td style="padding:16px 28px;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F4F8FC;border-radius:10px;padding:14px 16px;">
+        <tr><td style="font-size:13px;color:#3D4C63;padding:2px 0;">Individual Amount</td><td align="right" style="font-size:13px;font-weight:bold;color:#16336E;">{escape(individual)}</td></tr>
+        {f"<tr><td style='font-size:13px;color:#3D4C63;padding:2px 0;'>{escape(tax_line.split(' — ')[0])}</td><td align='right' style='font-size:13px;font-weight:bold;color:#16336E;'>{escape(tax_line.split(' — ')[1]) if ' — ' in tax_line else ''}</td></tr>" if tax_line else ""}
+        <tr><td style="font-size:15px;font-weight:bold;color:#16336E;padding-top:6px;border-top:1px solid #E3EAF3;">Total Amount</td><td align="right" style="font-size:15px;font-weight:bold;color:#DA1F33;padding-top:6px;border-top:1px solid #E3EAF3;">{escape(total)}</td></tr>
+      </table>
+    </td></tr>
+    <tr><td style="padding:4px 28px 12px 28px;">
+      <p style="margin:0;font-size:13px;color:#3D4C63;"><strong>Registration Status:</strong> {escape(status)}</p>
+      <p style="margin:4px 0 0 0;font-size:13px;color:#3D4C63;"><strong>Registration Date:</strong> {escape(_ist_date(reg.created_at))}</p>
+    </td></tr>
+    <tr><td style="padding:8px 28px 24px 28px;">
+      <p style="margin:0;font-size:14px;line-height:1.6;color:#3D4C63;">We appreciate your interest and look forward to welcoming you to the event.</p>
+      <p style="margin:16px 0 0 0;font-size:14px;color:#16336E;">Best Regards,</p>
+      <p style="margin:2px 0 0 0;font-size:14px;font-weight:bold;color:#16336E;">{escape(EVENT_NAME)} — Organizing Team</p>
+      <p style="margin:2px 0 0 0;font-size:13px;color:#3D4C63;">{escape(EVENT_ORGANIZER)}</p>
+      <p style="margin:10px 0 0 0;font-size:12px;line-height:1.8;color:#5B6B85;">{contacts_html}</p>
+      <p style="margin:10px 0 0 0;font-size:11px;color:#8A97A8;">Sent by {escape(EMAIL_FROM_NAME)}. We never ask for your password or card details by email.</p>
+    </td></tr>
+  </table>
+</td></tr>
+</table>
+</body>
+</html>"""

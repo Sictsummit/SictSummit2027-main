@@ -159,6 +159,13 @@ export const Confirmation = ({ reg, onBack }) => {
           <p className="mt-6 flex items-center justify-center gap-2 text-xs font-bold uppercase tracking-[0.18em] text-emerald-600" data-testid="confirmation-payment-status-text">
             <BadgeCheck className="h-4 w-4" /> Payment verified — your seat is confirmed
           </p>
+
+          {reg.email_status === "sent" && (
+            <p className="mt-3 text-sm leading-relaxed text-slate-600" data-testid="confirmation-email-note">
+              A confirmation email containing your registration details has been sent to{" "}
+              <span className="font-semibold text-navy-900">{reg.email}</span>.
+            </p>
+          )}
         </motion.div>
 
         <div className="no-print mt-6 flex w-full flex-col gap-3 sm:flex-row">

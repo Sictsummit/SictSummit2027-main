@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   Building2,
+  CheckCircle2,
   CreditCard,
   Landmark,
   Loader2,
@@ -161,6 +162,21 @@ export const PaymentPage = ({ data, onConfirmed, onCancel }) => {
           <p className="text-xs font-bold uppercase tracking-[0.25em] text-skyblue-deep">Secure checkout</p>
           <h1 className="mt-2 text-3xl font-extrabold uppercase italic tracking-tight sm:text-4xl">Payment</h1>
           <p className="mt-2 text-sm text-slate-600">Select your preferred payment method and proceed to complete your registration.</p>
+        </motion.div>
+
+        <motion.div
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.4, delay: 0.05, ease: "easeOut" }}
+          data-testid="registration-success-banner"
+          className="mt-4 flex items-start gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4"
+        >
+          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+          <div className="text-sm">
+            <p className="font-bold text-navy-900">Thank you! Your registration has been successfully submitted.</p>
+            <p className="mt-0.5 text-slate-600">A confirmation email containing your registration details has been sent to {reg.email}.</p>
+            <p className="mt-0.5 font-semibold text-skyblue-deep">Registration ID: <span data-testid="registration-success-id" className="font-mono font-bold">{reg.pass_id}</span></p>
+          </div>
         </motion.div>
 
         <div className="mt-8 grid gap-4 lg:grid-cols-12">

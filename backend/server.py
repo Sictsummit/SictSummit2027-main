@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, APIRouter, HTTPException
+from fastapi import BackgroundTasks, FastAPI, APIRouter, HTTPException
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, ValidationInfo
@@ -26,6 +26,9 @@ client = AsyncIOMotorClient(mongo_url)
 db = client[os.environ['DB_NAME']]
 
 PASS_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
+
+import emailer
+from database import upsert_registration
 
 # ---------------------------------------------------------------------------
 # Pricing configuration — organizer-adjustable
@@ -166,6 +169,48 @@ def rule_for(category: str, accommodation: str | None) -> dict | None:
     return options[0]
 
 
+def pricing_for_reg(reg: "Registration") -> dict:
+    rule = rule_for(reg.category, reg.accommodation)
+    if rule and rule.get("enabled") and rule.get("amount") is not None:
+        return price_for(rule)
+    return {"base": 0, "tax_label": "", "tax_rate": GST_RATE, "tax_amount": 0,
+            "total": reg.fee_amount or 0, "currency": reg.currency or INR}
+
+
+async def deliver_registration_email(reg: "Registration") -> "Registration":
+    """Send the confirmation email exactly once per registration via an atomic claim."""
+    claim = await db.registrations.update_one(
+        {"id": reg.id, "email_status": {"$in": ["pending", "failed"]}},
+        {"$set": {"email_status": "sending", "updated_at": now_iso()}},
+    )
+    if not claim.modified_count:
+        return await get_reg(reg.id)  # already sent / being sent by another task — no duplicates
+    try:
+        provider_id = await emailer.send_email(
+            to=reg.email,
+            subject=emailer.EMAIL_SUBJECT,
+            html=emailer.registration_email_html(reg, pricing_for_reg(reg)),
+        )
+        update = {"email_status": "sent", "email_error": None, "email_sent_at": now_iso(), "email_provider_id": provider_id}
+    except Exception as exc:
+        logger.error("Confirmation email failed for %s: %s", reg.pass_id, exc)
+        update = {"email_status": "failed", "email_error": str(exc)[:400]}
+    await db.registrations.update_one({"id": reg.id}, {"$set": {**update, "updated_at": now_iso()}})
+    return await get_reg(reg.id)
+
+
+async def post_registration_tasks(reg_id: str) -> None:
+    """Background: deliver the confirmation email (once) and mirror the record to Supabase."""
+    try:
+        reg = await get_reg(reg_id)
+        reg = await deliver_registration_email(reg)
+        synced = await upsert_registration(reg, pricing_for_reg(reg))
+        if not synced:
+            logger.warning("Supabase mirror skipped for %s (unavailable?)", reg.pass_id)
+    except Exception:
+        logger.exception("Background registration tasks failed for %s", reg_id)
+
+
 app = FastAPI()
 api_router = APIRouter(prefix="/api")
 
@@ -197,6 +242,10 @@ class Registration(BaseModel):
     last_error: str | None = None
     already_confirmed: bool = False
     different_selection: bool = False
+    email_status: str = "pending"
+    email_error: str | None = None
+    email_sent_at: str | None = None
+    email_provider_id: str | None = None
     created_at: str = Field(default_factory=now_iso)
     updated_at: str = Field(default_factory=now_iso)
 
@@ -303,7 +352,7 @@ async def event_config():
 
 
 @api_router.post("/registrations", response_model=Registration)
-async def create_registration(payload: RegistrationCreate):
+async def create_registration(payload: RegistrationCreate, tasks: BackgroundTasks):
     email = payload.email.lower().strip()
     mobile = payload.mobile
 
@@ -360,6 +409,7 @@ async def create_registration(payload: RegistrationCreate):
         sel_options = options_for(payload.category) or []
         sel_acc = payload.accommodation if payload.accommodation in [o["id"] for o in sel_options] else None
         reg.different_selection = payload.category != reg.category or sel_acc != reg.accommodation
+        tasks.add_task(post_registration_tasks, reg.id)
         return reg
 
     updates = payload.model_dump(exclude={"email"})
@@ -375,10 +425,12 @@ async def create_registration(payload: RegistrationCreate):
     if existing:
         await db.registrations.update_one({"id": existing["id"]}, {"$set": updates})
         existing.update(updates)
+        tasks.add_task(post_registration_tasks, existing["id"])
         return reg_from_doc(existing)
 
     reg = Registration(**updates)
     await db.registrations.insert_one(reg.model_dump())
+    tasks.add_task(post_registration_tasks, reg.id)
     return reg
 
 
@@ -388,8 +440,9 @@ async def read_registration(reg_id: str):
 
 
 @api_router.post("/registrations/{reg_id}/checkout")
-async def create_checkout(reg_id: str):
+async def create_checkout(reg_id: str, tasks: BackgroundTasks):
     reg = await get_reg(reg_id)
+    tasks.add_task(post_registration_tasks, reg_id)
     if reg.status == "confirmed":
         return {"mode": "already", "reg": reg}
 
@@ -436,8 +489,9 @@ async def create_checkout(reg_id: str):
 
 
 @api_router.post("/registrations/{reg_id}/verify", response_model=Registration)
-async def verify_payment(reg_id: str, body: VerifyBody):
+async def verify_payment(reg_id: str, body: VerifyBody, tasks: BackgroundTasks):
     reg = await get_reg(reg_id)
+    tasks.add_task(post_registration_tasks, reg_id)
     if reg.status == "confirmed":
         return reg
 
@@ -475,10 +529,11 @@ async def verify_payment(reg_id: str, body: VerifyBody):
 
 
 @api_router.post("/registrations/{reg_id}/test-pay", response_model=Registration)
-async def test_pay(reg_id: str, body: TestPayBody):
+async def test_pay(reg_id: str, body: TestPayBody, tasks: BackgroundTasks):
     if payment_mode() != 'test':
         raise HTTPException(status_code=400, detail="Test payments are disabled once Razorpay keys are configured")
     reg = await get_reg(reg_id)
+    tasks.add_task(post_registration_tasks, reg_id)
     if reg.status == "confirmed":
         return reg
 
