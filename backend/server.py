@@ -175,40 +175,55 @@ def pricing_for_reg(reg: "Registration") -> dict:
             "total": reg.fee_amount or 0, "currency": reg.currency or INR}
 
 
-async def deliver_registration_email(reg: "Registration") -> "Registration":
-    """Send the confirmation email exactly once per registration via an atomic claim.
+_EMAIL_FIELDS = {
+    "delegate": {"status": "email_status", "error": "email_error",
+                 "sent_at": "email_sent_at", "provider_id": "email_provider_id"},
+    "admin": {"status": "admin_email_status", "error": "admin_email_error",
+              "sent_at": "admin_email_sent_at", "provider_id": "admin_email_provider_id"},
+}
 
-    A claim older than 5 minutes (crash between claim and resolution) is recoverable.
-    """
-    claim_cutoff = (datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat()
+_EMAIL_CLAIM_CUTOFF_MIN = 5
+
+
+async def _deliver_email(reg: "Registration", kind: str) -> "Registration":
+    """Send one of the registration emails exactly once via an atomic claim
+    (kind: 'delegate' -> confirmation to the delegate, 'admin' -> notification
+    to the organizing committee). A claim older than 5 minutes (crash between
+    claim and resolution) is recoverable."""
+    f = _EMAIL_FIELDS[kind]
+    cutoff = (datetime.now(timezone.utc) - timedelta(minutes=_EMAIL_CLAIM_CUTOFF_MIN)).isoformat()
     claim = await db.registrations.update_one(
         {"id": reg.id, "$or": [
-            {"email_status": {"$in": ["pending", "failed"]}},
-            {"email_status": "sending", "updated_at": {"$lt": claim_cutoff}},
+            {f["status"]: {"$in": ["pending", "failed"]}},
+            {f["status"]: "sending", "updated_at": {"$lt": cutoff}},
         ]},
-        {"$set": {"email_status": "sending", "updated_at": now_iso()}},
+        {"$set": {f["status"]: "sending", "updated_at": now_iso()}},
     )
     if not claim.modified_count:
         return await get_reg(reg.id)  # already sent / being sent by another task — no duplicates
+    if kind == "delegate":
+        to, subject, html = reg.email, emailer.EMAIL_SUBJECT, emailer.registration_email_html(reg, pricing_for_reg(reg))
+    else:
+        to, subject, html = emailer.ADMIN_EMAIL, emailer.admin_email_subject(reg), emailer.admin_email_html(reg, pricing_for_reg(reg))
+    update = {f["status"]: "sent", f["error"]: None, f["sent_at"]: now_iso()}
     try:
-        provider_id = await emailer.send_email(
-            to=reg.email,
-            subject=emailer.EMAIL_SUBJECT,
-            html=emailer.registration_email_html(reg, pricing_for_reg(reg)),
-        )
-        update = {"email_status": "sent", "email_error": None, "email_sent_at": now_iso(), "email_provider_id": provider_id}
+        update[f["provider_id"]] = await emailer.send_email(to=to, subject=subject, html=html, kind=kind)
     except Exception as exc:
-        logger.error("Confirmation email failed for %s: %s", reg.pass_id, exc)
-        update = {"email_status": "failed", "email_error": str(exc)[:400]}
+        logger.error("%s email failed for %s (to %s): %s", kind.title(), reg.pass_id, to, exc)
+        update = {f["status"]: "failed", f["error"]: str(exc)[:400]}
     await db.registrations.update_one({"id": reg.id}, {"$set": {**update, "updated_at": now_iso()}})
     return await get_reg(reg.id)
 
 
-async def post_registration_tasks(reg_id: str) -> None:
-    """Background: deliver the confirmation email (once) and mirror the record to Supabase."""
+async def post_registration_tasks(reg_id: str, send_emails: bool = False) -> None:
+    """Background: mirror the record to Supabase; after successful payment also
+    deliver the delegate confirmation and the admin notification (each exactly
+    once, never while payment is pending or failed)."""
     try:
         reg = await get_reg(reg_id)
-        reg = await deliver_registration_email(reg)
+        if send_emails and reg.status == "confirmed":
+            reg = await _deliver_email(reg, "delegate")
+            reg = await _deliver_email(reg, "admin")
         synced = await upsert_registration(reg, pricing_for_reg(reg))
         if not synced:
             logger.warning("Supabase mirror skipped for %s (unavailable?)", reg.pass_id)
@@ -251,6 +266,10 @@ class Registration(BaseModel):
     email_error: str | None = None
     email_sent_at: str | None = None
     email_provider_id: str | None = None
+    admin_email_status: str = "pending"
+    admin_email_error: str | None = None
+    admin_email_sent_at: str | None = None
+    admin_email_provider_id: str | None = None
     created_at: str = Field(default_factory=now_iso)
     updated_at: str = Field(default_factory=now_iso)
 
@@ -414,7 +433,7 @@ async def create_registration(payload: RegistrationCreate, tasks: BackgroundTask
         sel_options = options_for(payload.category) or []
         sel_acc = payload.accommodation if payload.accommodation in [o["id"] for o in sel_options] else None
         reg.different_selection = payload.category != reg.category or sel_acc != reg.accommodation
-        tasks.add_task(post_registration_tasks, reg.id)
+        tasks.add_task(post_registration_tasks, reg.id, False)
         return reg
 
     updates = payload.model_dump(exclude={"email"})
@@ -430,12 +449,12 @@ async def create_registration(payload: RegistrationCreate, tasks: BackgroundTask
     if existing:
         await db.registrations.update_one({"id": existing["id"]}, {"$set": updates})
         existing.update(updates)
-        tasks.add_task(post_registration_tasks, existing["id"])
+        tasks.add_task(post_registration_tasks, existing["id"], False)
         return reg_from_doc(existing)
 
     reg = Registration(**updates)
     await db.registrations.insert_one(reg.model_dump())
-    tasks.add_task(post_registration_tasks, reg.id)
+    tasks.add_task(post_registration_tasks, reg.id, False)
     return reg
 
 
@@ -447,7 +466,7 @@ async def read_registration(reg_id: str):
 @api_router.post("/registrations/{reg_id}/checkout")
 async def create_checkout(reg_id: str, tasks: BackgroundTasks):
     reg = await get_reg(reg_id)
-    tasks.add_task(post_registration_tasks, reg_id)
+    tasks.add_task(post_registration_tasks, reg_id, False)
     if reg.status == "confirmed":
         return {"mode": "already", "reg": reg}
 
@@ -496,7 +515,7 @@ async def create_checkout(reg_id: str, tasks: BackgroundTasks):
 @api_router.post("/registrations/{reg_id}/verify", response_model=Registration)
 async def verify_payment(reg_id: str, body: VerifyBody, tasks: BackgroundTasks):
     reg = await get_reg(reg_id)
-    tasks.add_task(post_registration_tasks, reg_id)
+    tasks.add_task(post_registration_tasks, reg_id, True)
     if reg.status == "confirmed":
         return reg
 
@@ -538,7 +557,7 @@ async def test_pay(reg_id: str, body: TestPayBody, tasks: BackgroundTasks):
     if payment_mode() != 'test':
         raise HTTPException(status_code=400, detail="Test payments are disabled once Razorpay keys are configured")
     reg = await get_reg(reg_id)
-    tasks.add_task(post_registration_tasks, reg_id)
+    tasks.add_task(post_registration_tasks, reg_id, True)
     if reg.status == "confirmed":
         return reg
 

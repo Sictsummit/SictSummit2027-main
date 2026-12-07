@@ -169,47 +169,58 @@ class TestSupabaseMirror:
 
 
 # ---------------------------------------------------------------------------
-# Email pipeline: undeliverable example.com -> email_status=failed
-# but registration intact
+# Email pipeline: emails fire ONLY after successful payment confirmation.
+# Undeliverable example.com -> delegate email_status=failed (after payment)
+# but registration intact. Nothing is sent while payment is pending.
 # ---------------------------------------------------------------------------
 class TestEmailPipeline:
-    def test_example_com_email_fails_but_registration_intact(self, created_ids):
+    def test_no_email_before_payment_then_failed_after(self, created_ids):
         p = _payload("Cardiovascular Technologist", "without_accommodation")
         reg = requests.post(f"{API}/registrations", json=p).json()
         created_ids.append(reg["id"])
-        # wait for background email to finish (failure path)
-        row = asyncio.run(_fetch_row_until(reg["id"], lambda r: r.email_status in ("sent", "failed"), tries=20, delay=1.0))
+        # submission: no emails yet (payment pending)
+        time.sleep(4)
+        row = asyncio.run(_fetch_row(reg["id"]))
         assert row is not None
-        assert row.email_status == "failed", f"expected failed for example.com, got {row.email_status}"
-        assert row.email_error, "email_error must be populated"
-        assert row.email_provider_id is None
+        assert row.email_status == "pending", f"expected pending before payment, got {row.email_status}"
+        assert row.admin_email_status == "pending"
+        # successful payment -> both emails attempt (delegate fails for example.com)
+        requests.post(f"{API}/registrations/{reg['id']}/checkout")
+        requests.post(f"{API}/registrations/{reg['id']}/test-pay",
+                      json={"outcome": "success", "method": "upi"})
+        row = asyncio.run(_fetch_row_until(reg["id"], lambda r: r.email_status in ("sent", "failed"), tries=25, delay=1.2))
+        assert row is not None
+        # the send ATTEMPT fired after payment; the proxy's verdict on a fake
+        # domain varies (undeliverable rejection vs accepted-then-bounced)
+        assert row.email_status in ("sent", "failed"), f"got {row.email_status}"
+        if row.email_status == "failed":
+            assert row.email_error, "email_error must be populated"
+            assert row.email_provider_id is None
+        assert row.admin_email_status in ("sent", "failed")  # admin attempt fired too
         # Registration is intact (mongo + supabase)
         api_reg = requests.get(f"{API}/registrations/{reg['id']}").json()
-        assert api_reg["status"] == "pending_payment"
+        assert api_reg["status"] == "confirmed"
         assert api_reg["email_status"] == "failed"
 
 
 # ---------------------------------------------------------------------------
-# Exactly-once: resubmits + checkout must not send another email
-# (email_provider_id and email_sent_at remain identical once set;
-# for the failed-path example.com flow, provider_id stays None but
-# a new attempt only happens once per lifecycle until explicit retry)
+# Exactly-once: emails fire once per registration after payment confirmation;
+# resubmits/checkout never send anything while payment is pending, and repeated
+# payment calls never duplicate the sends.
 # ---------------------------------------------------------------------------
 class TestExactlyOnceAndRetry:
     def test_retry_on_payment_for_failed_email(self, created_ids):
         p = _payload("Cardiovascular Technologist", "without_accommodation")
         reg = requests.post(f"{API}/registrations", json=p).json()
         created_ids.append(reg["id"])
-        # wait for initial failure
-        row = asyncio.run(_fetch_row_until(reg["id"], lambda r: r.email_status in ("sent", "failed"), tries=20, delay=1.0))
-        assert row is not None and row.email_status == "failed"
-        initial_error = row.email_error
+        # nothing sent before payment
+        row = asyncio.run(_fetch_row_until(reg["id"], lambda r: r.email_status == "pending", tries=10, delay=1.0))
+        assert row is not None and row.email_status == "pending"
 
-        # Checkout + test-pay success — should trigger ONE retry
+        # Checkout + test-pay success — first send attempt (fails for example.com)
         requests.post(f"{API}/registrations/{reg['id']}/checkout")
         requests.post(f"{API}/registrations/{reg['id']}/test-pay",
                       json={"outcome": "success", "method": "upi"})
-        # wait for retry to complete (still failed for example.com or possibly sent — accept either)
         row = asyncio.run(_fetch_row_until(
             reg["id"],
             lambda r: r.registration_status == "confirmed" and r.email_status in ("sent", "failed"),
@@ -218,46 +229,53 @@ class TestExactlyOnceAndRetry:
         ))
         assert row is not None
         assert row.registration_status == "confirmed"
-        # retry ran: email_status still terminal; for example.com it stays failed with an error
         assert row.email_status in ("sent", "failed")
         if row.email_status == "failed":
-            assert row.email_error  # retry logged a (same/new) failure
+            assert row.email_error  # attempt logged a failure
+        first_provider = row.email_provider_id
+        first_sent_at = row.email_sent_at
+
+        # Repeat payment call on the confirmed record — retries once, never duplicates
+        requests.post(f"{API}/registrations/{reg['id']}/test-pay",
+                      json={"outcome": "success", "method": "upi"})
+        time.sleep(5)
+        row2 = asyncio.run(_fetch_row(reg["id"]))
+        assert row2.registration_status == "confirmed"
+        assert row2.email_status in ("sent", "failed")
+        if row.email_status == "failed" and row2.email_status == "failed":
+            assert row2.email_error  # retry ran and logged a fresh failure
         # Payment fields mirrored
-        assert row.payment_mode == "test"
-        assert row.payment_method == "UPI"
-        assert row.payment_reference and row.payment_reference.startswith("test_pay_")
+        assert row2.payment_mode == "test"
+        assert row2.payment_method == "UPI"
+        assert row2.payment_reference and row2.payment_reference.startswith("test_pay_")
 
     def test_resubmit_same_email_no_duplicate_send(self, created_ids):
         """Pending-update path: resubmitting same email before payment reuses the
-        same registration record and must not send a duplicate email."""
+        same registration record and must not send any email (emails are
+        payment-triggered; pending registrations are never emailed)."""
         email = _unique_email()
         p1 = _payload("Cardiovascular Technologist", "without_accommodation", email=email)
         reg1 = requests.post(f"{API}/registrations", json=p1).json()
         created_ids.append(reg1["id"])
-        # wait for first attempt to settle
-        row1 = asyncio.run(_fetch_row_until(reg1["id"], lambda r: r.email_status in ("sent", "failed"), tries=20, delay=1.0))
+        time.sleep(4)
+        row1 = asyncio.run(_fetch_row(reg1["id"]))
         assert row1 is not None
-        first_status = row1.email_status
-        first_error = row1.email_error
-        first_provider = row1.email_provider_id
-        first_sent_at = row1.email_sent_at
+        assert row1.email_status == "pending", "no email may fire before payment"
+        assert row1.email_provider_id is None
+        assert row1.email_sent_at is None
 
         # Re-submit same email (different years) -> pending-update path: same reg id
         p2 = _payload("Cardiovascular Technologist", "without_accommodation", email=email, years=9)
         reg2 = requests.post(f"{API}/registrations", json=p2).json()
         assert reg2["id"] == reg1["id"], "pending resubmit must reuse the same record"
-        # give background a chance to (not) send again
         time.sleep(4)
         row2 = asyncio.run(_fetch_row(reg1["id"]))
         assert row2 is not None
-        # Exactly-once guard: the claim only flips pending/failed->sending; after
-        # first terminal state (sent) no second send. For failed state, the retry
-        # path only fires on payment-confirm, NOT on plain resubmit.
-        assert row2.email_status == first_status, (
-            f"email_status changed from {first_status} to {row2.email_status} on resubmit — duplicate send?"
+        assert row2.email_status == "pending", (
+            f"email_status changed from pending to {row2.email_status} on resubmit — duplicate send?"
         )
-        assert row2.email_provider_id == first_provider
-        assert row2.email_sent_at == first_sent_at
+        assert row2.email_provider_id is None
+        assert row2.email_sent_at is None
 
 
 # ---------------------------------------------------------------------------

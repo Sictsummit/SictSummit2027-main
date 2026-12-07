@@ -174,7 +174,7 @@ export const PaymentPage = ({ data, onConfirmed, onCancel }) => {
           <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
           <div className="text-sm">
             <p className="font-bold text-navy-900">Thank you! Your registration has been successfully submitted.</p>
-            <p className="mt-0.5 text-slate-600">A confirmation email containing your registration details has been sent to {reg.email}.</p>
+            <p className="mt-0.5 text-slate-600">A confirmation email containing your registration details will be sent to {reg.email} once your payment is completed.</p>
             <p className="mt-0.5 font-semibold text-skyblue-deep">Registration ID: <span data-testid="registration-success-id" className="font-mono font-bold">{reg.pass_id}</span></p>
           </div>
         </motion.div>

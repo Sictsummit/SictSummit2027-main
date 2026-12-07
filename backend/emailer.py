@@ -29,6 +29,9 @@ EMAIL_FROM_NAME = os.environ["EMAIL_FROM_NAME"]
 RESEND_API_KEY = os.environ.get("RESEND_API_KEY")
 RESEND_FROM_ADDRESS = os.environ.get("RESEND_FROM_ADDRESS")
 
+# Admin notification recipient (registration details go here after payment)
+ADMIN_EMAIL = os.environ.get("ADMIN_EMAIL", "")
+
 EVENT_NAME = "SCIT Summit"
 EMAIL_SUBJECT = "SCIT Summit – Registration Confirmation"
 SENDER_CONTACT = "scitsummit@gmail.com"
@@ -116,44 +119,98 @@ def _assert_safe_email(subject: str, html: str) -> None:
                 raise ValueError(f"Anchor text {m.group(1)!r} ≠ real link host {real!r} (G3)")
 
 
-async def send_email(*, to: str, subject: str, html: str, reply_to: str | None = None) -> str | None:
+def _resolve_from_address() -> tuple[str, str | None]:
+    """Resolve the From address for the organizer's own Resend account.
+
+    Resend only delivers from domains verified inside the account; a gmail.com
+    address can never be verified, so it would reject every send. The account's
+    built-in onboarding@resend.dev sender is used instead — it delivers only to
+    the Resend account owner's own email address — until a domain is verified.
+    """
+    addr = (RESEND_FROM_ADDRESS or "").strip()
+    domain = addr.split("@")[-1].lower() if "@" in addr else ""
+    if addr and domain != "gmail.com":
+        return addr, None
+    if addr:
+        return "onboarding@resend.dev", (
+            f"RESEND_FROM_ADDRESS '{addr}' cannot be used (gmail.com cannot be verified in Resend) — "
+            "using onboarding@resend.dev, which delivers only to the Resend account owner's email. "
+            "Verify a domain in Resend (Domains tab) and update RESEND_FROM_ADDRESS to reach all recipients.")
+    return "onboarding@resend.dev", (
+        "RESEND_FROM_ADDRESS not configured — using onboarding@resend.dev (delivers only to the "
+        "Resend account owner's email; verify a domain in Resend to reach all recipients).")
+
+
+def _gmail_blocked() -> bool:
+    """True when the configured sender address can't deliver to arbitrary
+    recipients — a gmail.com address can never be verified in Resend."""
+    addr = (RESEND_FROM_ADDRESS or "").strip()
+    domain = addr.split("@")[-1].lower() if "@" in addr else ""
+    return (not addr) or domain == "gmail.com"
+
+
+async def _send_via_own(to: str, subject: str, html: str, from_addr: str) -> str | None:
+    payload = {
+        "from": f"{EMAIL_FROM_NAME} <{from_addr}>",
+        "to": [to],
+        "subject": subject,
+        "html": html,
+        "reply_to": [SENDER_CONTACT],
+    }
+    async with httpx.AsyncClient(timeout=30) as client:
+        resp = await client.post("https://api.resend.com/emails",
+                                 headers={"Authorization": f"Bearer {RESEND_API_KEY}"}, json=payload)
+    resp.raise_for_status()
+    provider_id = resp.json().get("id")
+    logger.info("Email accepted for %s via own Resend account (from %s, id %s)", to, from_addr, provider_id)
+    return provider_id
+
+
+async def _send_via_managed(to: str, subject: str, html: str) -> str | None:
+    payload = {"to": [to], "subject": subject, "html": html, "from_name": EMAIL_FROM_NAME}
+    async with httpx.AsyncClient(timeout=30) as client:
+        resp = await client.post(f"{EMAIL_BASE_URL}/api/v1/email/send",
+                                 headers={"X-Email-Key": EMAIL_KEY}, json=payload)
+    resp.raise_for_status()
+    provider_id = resp.json().get("id")
+    logger.info("Email accepted for %s via managed Resend integration (id %s)", to, provider_id)
+    return provider_id
+
+
+async def send_email(*, to: str, subject: str, html: str, kind: str = "delegate") -> str | None:
+    """Transactional send router.
+
+    kind='admin': organizer notification — through the organizer's own Resend
+    account (an address on their verified domain when available, otherwise
+    onboarding@resend.dev, which delivers to the account owner's inbox).
+    kind='delegate': delegate confirmation — through the organizer's own account
+    once its sender domain can reach any recipient; until then the Emergent
+    managed Resend integration (verified platform domain) delivers to everyone.
+    """
     _assert_safe_email(subject, html)
+    via_own, from_addr = False, None
     if RESEND_API_KEY:
-        # Organizer's own Resend account — sender is their verified domain address.
-        if not RESEND_FROM_ADDRESS:
-            raise RuntimeError("RESEND_FROM_ADDRESS is not configured — add the sending address on your Resend-verified domain")
-        payload = {
-            "from": f"{EMAIL_FROM_NAME} <{RESEND_FROM_ADDRESS}>",
-            "to": [to],
-            "subject": subject,
-            "html": html,
-            "reply_to": [reply_to or SENDER_CONTACT],
-        }
-        headers = {"Authorization": f"Bearer {RESEND_API_KEY}"}
-        url = "https://api.resend.com/emails"
-    else:
-        payload = {"to": [to], "subject": subject, "html": html, "from_name": EMAIL_FROM_NAME}
-        if reply_to:
-            payload["contact_email"] = reply_to
-        headers = {"X-Email-Key": EMAIL_KEY}
-        url = f"{EMAIL_BASE_URL}/api/v1/email/send"
+        if kind == "admin":
+            via_own = True
+            from_addr, note = _resolve_from_address()
+            if note:
+                logger.warning(note)
+        elif not _gmail_blocked():
+            via_own = True
+            from_addr = RESEND_FROM_ADDRESS.strip()
     try:
-        async with httpx.AsyncClient(timeout=30) as client:
-            resp = await client.post(url, headers=headers, json=payload)
-        resp.raise_for_status()
-        provider_id = resp.json().get("id")
-        logger.info("Email accepted for %s via %s (provider id %s)", to,
-                    "own Resend account" if RESEND_API_KEY else "managed proxy", provider_id)
-        return provider_id
+        if via_own:
+            return await _send_via_own(to, subject, html, from_addr)
+        return await _send_via_managed(to, subject, html)
     except httpx.HTTPStatusError as e:
         try:
             body = e.response.json()
             code = body.get("code", body.get("name", ""))
         except ValueError:
             code, body = "", {}
-        if RESEND_API_KEY and e.response.status_code == 403:
-            logger.warning("Own-Resend send refused (403): verify the sending domain in Resend (Domains tab) — DNS records must show Verified. %s", body)
-        elif RESEND_API_KEY and e.response.status_code == 401:
+        if via_own and e.response.status_code == 403:
+            logger.warning("Own-Resend send refused (403): %s — verify the sending domain in Resend (Domains tab) or use the account owner's address.", body.get("message", body))
+        elif via_own and e.response.status_code == 401:
             logger.warning("Own-Resend send refused (401): check RESEND_API_KEY. %s", body)
         elif code in ("insufficient_credits", "integration_disabled", "daily_limit_reached"):
             logger.warning("Email paused: %s (%s): %s", code, e.response.status_code, body.get("message", ""))
@@ -254,6 +311,66 @@ def registration_email_html(reg, pricing: dict) -> str:
       <p style="margin:2px 0 0 0;font-size:14px;font-weight:bold;color:#16336E;">{escape(EVENT_ORGANIZER)}</p>
       <p style="margin:2px 0 0 0;font-size:13px;color:#3D4C63;">{escape(SENDER_CONTACT)}</p>
       <p style="margin:10px 0 0 0;font-size:11px;color:#8A97A8;">Sent by {escape(EVENT_NAME)}. We never ask for your password or card details by email.</p>
+    </td></tr>
+  </table>
+</td></tr>
+</table>
+</body>
+</html>"""
+
+
+def admin_email_subject(reg) -> str:
+    return f"New Registration – {reg.pass_id} – {reg.full_name}"
+
+
+def admin_email_html(reg, pricing: dict) -> str:
+    ticket = ACC_LABELS.get(reg.accommodation or "", "Standard")
+    status = STATUS_LABELS.get(reg.status, str(reg.status).replace("_", " ").title())
+    total = _fmt(reg.fee_amount or pricing.get("total", 0), reg.currency or "INR")
+
+    details = [
+        ("Delegate Full Name", reg.full_name),
+        ("Registration ID", reg.pass_id),
+        ("Email Address", reg.email),
+        ("Mobile Number", reg.mobile),
+        ("Registration Category", reg.category),
+        ("Accommodation Option", ticket),
+        ("Organization / Institution", reg.hospital),
+        ("Designation", reg.designation),
+        ("Years of Experience", str(reg.years_experience) if reg.years_experience else "—"),
+        ("Selected Payment Method", reg.payment_method or "—"),
+        ("Registration Fee Paid", total),
+        ("Payment Transaction ID", reg.payment_id or "—"),
+        ("Payment Status", status),
+        ("Registration Date", _ist_date(reg.created_at)),
+    ]
+    rows_html = "".join(
+        f"<tr><td style='padding:8px 12px;font-size:13px;color:#5B6B85;border-bottom:1px solid #E3EAF3;'>{escape(label)}</td>"
+        f"<td style='padding:8px 12px;font-size:13px;font-weight:bold;color:#16336E;border-bottom:1px solid #E3EAF3;text-align:right;'>{escape(str(value))}</td></tr>"
+        for label, value in details
+    )
+
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>{escape(admin_email_subject(reg))}</title></head>
+<body style="margin:0;padding:0;background:#F4F8FC;font-family:Arial,Helvetica,sans-serif;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F4F8FC;padding:24px 12px;">
+<tr><td align="center">
+  <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:100%;max-width:600px;background:#FFFFFF;border-radius:16px;overflow:hidden;border:1px solid #E3EAF3;">
+    <tr><td style="background:#0F2547;padding:24px 28px;">
+      <p style="margin:0;font-size:11px;letter-spacing:3px;font-weight:bold;color:#9DB8E8;">ADMIN NOTIFICATION · NEW REGISTRATION</p>
+      <p style="margin:6px 0 0 0;font-size:24px;font-weight:bold;color:#FFFFFF;">{escape(EVENT_NAME)}</p>
+      <p style="margin:4px 0 0 0;font-size:13px;color:#C9D8F2;">{escape(EVENT_DATES)} &nbsp;·&nbsp; {escape(EVENT_VENUE)}</p>
+    </td></tr>
+    <tr><td style="padding:24px 28px 8px 28px;">
+      <p style="margin:0;font-size:14px;line-height:1.6;color:#3D4C63;">A delegate has successfully completed registration and payment. Full details below.</p>
+    </td></tr>
+    <tr><td style="padding:12px 28px;">
+      <p style="margin:0 0 8px 0;font-size:11px;letter-spacing:2px;font-weight:bold;color:#5B6B85;">REGISTRATION DETAILS</p>
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #E3EAF3;border-radius:10px;background:#FAFCFE;">{rows_html}</table>
+    </td></tr>
+    <tr><td style="padding:8px 28px 24px 28px;">
+      <p style="margin:10px 0 0 0;font-size:11px;color:#8A97A8;">Sent by {escape(EVENT_NAME)} admin notifications. We never ask for your password or card details by email.</p>
     </td></tr>
   </table>
 </td></tr>

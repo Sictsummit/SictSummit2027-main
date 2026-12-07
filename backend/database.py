@@ -95,6 +95,10 @@ async def upsert_registration(reg, pricing: dict) -> bool:
             "email_error": reg.email_error,
             "email_provider_id": reg.email_provider_id,
             "email_sent_at": _parse_dt(reg.email_sent_at),
+            "admin_email_status": reg.admin_email_status,
+            "admin_email_error": reg.admin_email_error,
+            "admin_email_provider_id": reg.admin_email_provider_id,
+            "admin_email_sent_at": _parse_dt(reg.admin_email_sent_at),
             "registration_date": _parse_dt(reg.created_at) or datetime.now(timezone.utc),
             "updated_at": datetime.now(timezone.utc),
         }
