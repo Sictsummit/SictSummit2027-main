@@ -98,10 +98,17 @@ Build a mobile-first event registration page using the attached poster (SICT Nat
 - Testing-agent iteration 2 found a CRITICAL bug (session.merge() failing with duplicate-key on every Supabase UPDATE via the transaction pooler → rows never progressed past pending_payment) — fixed with a true PG upsert; plus stuck-claim recovery; all stale rows backfilled (149 mirrored, 67 confirmed = perfect Mongo↔Supabase consistency)
 - Verified: full pytest 18/18 (12 pre-existing regression + 6 integration), live API e2e (delivered@resend.dev → email sent with provider id; example.com → failed with logged error, registration intact; duplicate → exactly-once; payment → mirrored confirmed), desktop+mobile browser (banner, conditional note, no overflow). Note: the email proxy rate-limits heavy bursts (429) — irrelevant for real delegate traffic; undeliverable test domains (example.com) are blocked by the proxy by design
 
+## Update (2026-12-07) — student option removal, SCIT Summit email rebrand (user revision 12)
+- Student category now offers ONLY "Without Accommodation" (₹2,000 + 18% GST = ₹2,360) — the With-Accommodation option was removed everywhere (form radios are now data-driven from server pricing previews, so students never see it); other categories unchanged (CVT/Spouse/International/Industry keep both options); Years of Experience stays hidden for students
+- Confirmation email rebranded per spec: subject "SCIT Summit – Registration Confirmation", body/signature "SCIT Summit Organizing Team · scitsummit@gmail.com", field labels updated (Personal Email Address, Selected Registration Option, Accommodation Status, Selected Add-ons, Total Registration Amount), closing "Thank you for being part of SCIT Summit…"
+- Verified: /api/event student pricing = single without entry; student e2e (register → checkout ₹2,360 → pay → Supabase row ticket_type "Without Accommodation", 200000/36000/236000, confirmed, UPI); email failure handling re-verified under proxy 429 rate limit (registration retained, error logged, retry fired at payment); pytest 17/17 (stale student-with expectations updated); desktop+mobile UI (single student radio, CVT both radios, Pay Now amounts correct, no overflow)
+- SENDER PENDING DECISION: organizer requested sender scitsummit@gmail.com — not possible through Resend (Resend requires DNS-verifying a domain you own; gmail.com cannot be verified by anyone). Options presented: (a) managed sender + Reply-To scitsummit@gmail.com [recommended], (b) Gmail SMTP with app password (only way to literally send from the Gmail address, leaves Resend), (c) own Resend account + verified custom domain. Nothing changed until approval — current managed sender untouched
+
 ## Flags for the owner
-- Industry Partner: fee + accommodation rules unconfirmed → checkout disabled until the organizer confirms
-- International Delegate: priced (USD 236 / USD 177) but checkout disabled until USD is verified on the merchant Razorpay account and keys are added
-- Razorpay keys: still not provided (secure card skipped seven times) → checkout remains in labeled TEST MODE (simulated, no real money); add RAZORPAY_KEY_ID + RAZORPAY_KEY_SECRET to go live
+- EMAIL SENDER (ACTION NEEDED): own Resend account is wired (RESEND_API_KEY active, dual-path live); RESEND_FROM_ADDRESS still holds the gmail.com address → Resend rejects every send with 403 "The gmail.com domain is not verified" (registrations are never lost — they save fine, emails mark Failed with the error logged and retry at payment). To activate: Resend → Domains → Add your domain → add the DNS records → wait for Verified → then update RESEND_FROM_ADDRESS to an address on that domain (secure card) → I restart the backend and verify live delivery
+- Razorpay keys still not provided → checkout remains in labeled TEST MODE
+- International Delegate checkout disabled until USD is verified on the merchant Razorpay account
+- Industry Partner: fee + accommodation rules unconfirmed → checkout disabled
 
 ## Backlog
 - P0: Razorpay keys → live checkout (verify real order creation, test with ₹1 test order)

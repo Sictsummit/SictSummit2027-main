@@ -47,12 +47,12 @@ class TestEventConfig:
         assert "Student-Cardiovascular Technology" in cats
         student = cats["Student-Cardiovascular Technology"]
         assert student["requires_accommodation"] is True
-        # Both options enabled
+        # Only "Without Accommodation" remains for students (With removed per organizer request)
         pricing = {p["accommodation"]: p for p in student["pricing"]}
-        assert pricing["with_accommodation"]["total"] == 590000
         assert pricing["without_accommodation"]["total"] == 236000
-        assert pricing["with_accommodation"]["enabled"] is True
         assert pricing["without_accommodation"]["enabled"] is True
+        assert "with_accommodation" not in pricing
+        assert len(student["pricing"]) == 1
 
     def test_disabled_categories(self):
         r = requests.get(f"{API}/event").json()
@@ -67,7 +67,6 @@ class TestEventConfig:
     ("Cardiovascular Technologist", "without_accommodation", 590000),
     ("Spouse", "with_accommodation", 944000),
     ("Spouse", "without_accommodation", 590000),
-    ("Student-Cardiovascular Technology", "with_accommodation", 590000),
     ("Student-Cardiovascular Technology", "without_accommodation", 236000),
 ])
 def test_checkout_amount(category, acc, expected_total):
@@ -110,8 +109,8 @@ class TestStudentFullFlow:
 class TestDuplicate:
     def test_same_selection_viewpass_different_flagged(self):
         email = _unique_email()
-        # First: student with_acc, pay
-        p1 = _payload("Student-Cardiovascular Technology", "with_accommodation", email=email, years=0)
+        # First: student without_acc (the only student option), pay
+        p1 = _payload("Student-Cardiovascular Technology", "without_accommodation", email=email, years=0)
         r1 = requests.post(f"{API}/registrations", json=p1).json()
         requests.post(f"{API}/registrations/{r1['id']}/checkout")
         requests.post(f"{API}/registrations/{r1['id']}/test-pay",
@@ -129,8 +128,8 @@ class TestDuplicate:
         # original record unchanged
         orig = requests.get(f"{API}/registrations/{r1['id']}").json()
         assert orig["category"] == "Student-Cardiovascular Technology"
-        assert orig["accommodation"] == "with_accommodation"
-        assert orig["fee_amount"] == 590000
+        assert orig["accommodation"] == "without_accommodation"
+        assert orig["fee_amount"] == 236000
 
     def test_laya_record_consistency(self):
         # The customer case record — should be unchanged

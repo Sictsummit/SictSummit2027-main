@@ -21,17 +21,20 @@ EMAIL_BASE_URL = "https://integrations.emergentagent.com"
 EMAIL_KEY = os.environ["EMERGENT_EMAIL_KEY"]
 EMAIL_FROM_NAME = os.environ["EMAIL_FROM_NAME"]
 
-EVENT_NAME = "SICT National Summit 2027"
-EMAIL_SUBJECT = f"Registration Confirmation – {EVENT_NAME}"
-EVENT_ORGANIZER = "Society of Invasive Cardiovascular Technologists (SICT)"
+# Organizer's own Resend account (owner-approved option). When RESEND_API_KEY and
+# RESEND_FROM_ADDRESS (an address on a domain verified in Resend) are both present,
+# sends go through api.resend.com from that address; otherwise the managed proxy
+# above is used. No silent substitution: a missing address with a key present is an
+# explicit error, never a fallback to another sender.
+RESEND_API_KEY = os.environ.get("RESEND_API_KEY")
+RESEND_FROM_ADDRESS = os.environ.get("RESEND_FROM_ADDRESS")
+
+EVENT_NAME = "SCIT Summit"
+EMAIL_SUBJECT = "SCIT Summit – Registration Confirmation"
+SENDER_CONTACT = "scitsummit@gmail.com"
+EVENT_ORGANIZER = "SCIT Summit Organizing Team"
 EVENT_VENUE = "Fortune Murali Park, Vijayawada"
 EVENT_DATES = "Jan 29 – 31, 2027"
-CONTACTS = [
-    ("Bala A R V", "+91 90595 00445", "+919059500445"),
-    ("Trivendra", "+91 98856 46585", "+91885646585"),
-    ("Pavan", "+91 77299 11222", "+917729911222"),
-    ("Samuel", "+91 78290 09413", "+917829009413"),
-]
 
 IST = timezone(timedelta(hours=5, minutes=30))
 ACC_LABELS = {"with_accommodation": "With Accommodation", "without_accommodation": "Without Accommodation"}
@@ -115,27 +118,45 @@ def _assert_safe_email(subject: str, html: str) -> None:
 
 async def send_email(*, to: str, subject: str, html: str, reply_to: str | None = None) -> str | None:
     _assert_safe_email(subject, html)
-    payload = {"to": [to], "subject": subject, "html": html, "from_name": EMAIL_FROM_NAME}
-    if reply_to:
-        payload["contact_email"] = reply_to
+    if RESEND_API_KEY:
+        # Organizer's own Resend account — sender is their verified domain address.
+        if not RESEND_FROM_ADDRESS:
+            raise RuntimeError("RESEND_FROM_ADDRESS is not configured — add the sending address on your Resend-verified domain")
+        payload = {
+            "from": f"{EMAIL_FROM_NAME} <{RESEND_FROM_ADDRESS}>",
+            "to": [to],
+            "subject": subject,
+            "html": html,
+            "reply_to": [reply_to or SENDER_CONTACT],
+        }
+        headers = {"Authorization": f"Bearer {RESEND_API_KEY}"}
+        url = "https://api.resend.com/emails"
+    else:
+        payload = {"to": [to], "subject": subject, "html": html, "from_name": EMAIL_FROM_NAME}
+        if reply_to:
+            payload["contact_email"] = reply_to
+        headers = {"X-Email-Key": EMAIL_KEY}
+        url = f"{EMAIL_BASE_URL}/api/v1/email/send"
     try:
         async with httpx.AsyncClient(timeout=30) as client:
-            resp = await client.post(
-                f"{EMAIL_BASE_URL}/api/v1/email/send",
-                headers={"X-Email-Key": EMAIL_KEY},
-                json=payload,
-            )
+            resp = await client.post(url, headers=headers, json=payload)
         resp.raise_for_status()
         provider_id = resp.json().get("id")
-        logger.info("Email accepted for %s (provider id %s)", to, provider_id)
+        logger.info("Email accepted for %s via %s (provider id %s)", to,
+                    "own Resend account" if RESEND_API_KEY else "managed proxy", provider_id)
         return provider_id
     except httpx.HTTPStatusError as e:
         try:
-            code = e.response.json().get("code", "")
+            body = e.response.json()
+            code = body.get("code", body.get("name", ""))
         except ValueError:
-            code = ""
-        if code in ("insufficient_credits", "integration_disabled", "daily_limit_reached"):
-            logger.warning("Email paused: %s (%s): %s", code, e.response.status_code, e.response.json().get("message", ""))
+            code, body = "", {}
+        if RESEND_API_KEY and e.response.status_code == 403:
+            logger.warning("Own-Resend send refused (403): verify the sending domain in Resend (Domains tab) — DNS records must show Verified. %s", body)
+        elif RESEND_API_KEY and e.response.status_code == 401:
+            logger.warning("Own-Resend send refused (401): check RESEND_API_KEY. %s", body)
+        elif code in ("insufficient_credits", "integration_disabled", "daily_limit_reached"):
+            logger.warning("Email paused: %s (%s): %s", code, e.response.status_code, body.get("message", ""))
         else:
             logger.error("Email send failed: %s %s", e.response.status_code, e.response.text[:400])
         raise
@@ -163,36 +184,33 @@ def _ist_date(iso: str | None) -> str:
 def registration_email_html(reg, pricing: dict) -> str:
     ticket = ACC_LABELS.get(reg.accommodation or "", "Standard")
     status = STATUS_LABELS.get(reg.status, str(reg.status).replace("_", " ").title())
+    acc_status = "Accommodation included" if reg.accommodation == "with_accommodation" else "No accommodation"
     individual = _fmt(pricing.get("base", 0), reg.currency or "INR")
     tax_line = f"{pricing.get('tax_label', 'GST')} ({int(pricing.get('tax_rate', 18))}%) — {_fmt(pricing.get('tax_amount', 0), reg.currency or 'INR')}" if pricing.get("tax_amount") else ""
     total = _fmt(reg.fee_amount or pricing.get("total", 0), reg.currency or "INR")
 
-    options = [
+    addons = [
         f"Area of Interest: {reg.area_of_interest}",
         f"Years of Experience: {reg.years_experience}" if reg.years_experience else None,
         f"City: {reg.city}, State: {reg.state}, Country: {reg.country}",
     ]
-    options_html = "".join(f"<li style='margin:2px 0;'>{escape(o)}</li>" for o in options if o)
+    addons_html = "".join(f"<li style='margin:2px 0;'>{escape(a)}</li>" for a in addons if a)
 
     details = [
-        ("Registration ID", reg.pass_id, True),
-        ("Delegate Name", reg.full_name, False),
-        ("Email Address", reg.email, False),
-        ("Mobile Number", reg.mobile, False),
-        ("Organization", reg.hospital, False),
-        ("Registration Category", reg.category, False),
-        ("Ticket Type", ticket, False),
-        ("Number of Delegates", "1", False),
+        ("Registration ID", reg.pass_id),
+        ("Delegate Name", reg.full_name),
+        ("Personal Email Address", reg.email),
+        ("Mobile Number", reg.mobile),
+        ("Organization", reg.hospital),
+        ("Registration Category", reg.category),
+        ("Selected Registration Option", ticket),
+        ("Accommodation Status", acc_status),
+        ("Number of Delegates", "1"),
     ]
     rows_html = "".join(
         f"<tr><td style='padding:8px 12px;font-size:13px;color:#5B6B85;border-bottom:1px solid #E3EAF3;'>{escape(label)}</td>"
         f"<td style='padding:8px 12px;font-size:13px;font-weight:bold;color:#16336E;border-bottom:1px solid #E3EAF3;text-align:right;'>{escape(str(value))}</td></tr>"
-        for label, value, _ in details
-    )
-
-    contacts_html = " &nbsp;·&nbsp; ".join(
-        f"<a href='tel:{tel}' style='color:#16336E;text-decoration:none;'>{escape(name)}: {escape(display)}</a>"
-        for name, display, tel in CONTACTS
+        for label, value in details
     )
 
     return f"""<!DOCTYPE html>
@@ -216,14 +234,14 @@ def registration_email_html(reg, pricing: dict) -> str:
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #E3EAF3;border-radius:10px;background:#FAFCFE;">{rows_html}</table>
     </td></tr>
     <tr><td style="padding:4px 28px;">
-      <p style="margin:0 0 8px 0;font-size:11px;letter-spacing:2px;font-weight:bold;color:#5B6B85;">SELECTED OPTIONS</p>
-      <ul style="margin:0;padding-left:20px;font-size:13px;color:#3D4C63;">{options_html}</ul>
+      <p style="margin:0 0 8px 0;font-size:11px;letter-spacing:2px;font-weight:bold;color:#5B6B85;">SELECTED ADD-ONS</p>
+      <ul style="margin:0;padding-left:20px;font-size:13px;color:#3D4C63;">{addons_html}</ul>
     </td></tr>
     <tr><td style="padding:16px 28px;">
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F4F8FC;border-radius:10px;padding:14px 16px;">
         <tr><td style="font-size:13px;color:#3D4C63;padding:2px 0;">Individual Amount</td><td align="right" style="font-size:13px;font-weight:bold;color:#16336E;">{escape(individual)}</td></tr>
         {f"<tr><td style='font-size:13px;color:#3D4C63;padding:2px 0;'>{escape(tax_line.split(' — ')[0])}</td><td align='right' style='font-size:13px;font-weight:bold;color:#16336E;'>{escape(tax_line.split(' — ')[1]) if ' — ' in tax_line else ''}</td></tr>" if tax_line else ""}
-        <tr><td style="font-size:15px;font-weight:bold;color:#16336E;padding-top:6px;border-top:1px solid #E3EAF3;">Total Amount</td><td align="right" style="font-size:15px;font-weight:bold;color:#DA1F33;padding-top:6px;border-top:1px solid #E3EAF3;">{escape(total)}</td></tr>
+        <tr><td style="font-size:15px;font-weight:bold;color:#16336E;padding-top:6px;border-top:1px solid #E3EAF3;">Total Registration Amount</td><td align="right" style="font-size:15px;font-weight:bold;color:#DA1F33;padding-top:6px;border-top:1px solid #E3EAF3;">{escape(total)}</td></tr>
       </table>
     </td></tr>
     <tr><td style="padding:4px 28px 12px 28px;">
@@ -231,12 +249,11 @@ def registration_email_html(reg, pricing: dict) -> str:
       <p style="margin:4px 0 0 0;font-size:13px;color:#3D4C63;"><strong>Registration Date:</strong> {escape(_ist_date(reg.created_at))}</p>
     </td></tr>
     <tr><td style="padding:8px 28px 24px 28px;">
-      <p style="margin:0;font-size:14px;line-height:1.6;color:#3D4C63;">We appreciate your interest and look forward to welcoming you to the event.</p>
+      <p style="margin:0;font-size:14px;line-height:1.6;color:#3D4C63;">Thank you for being part of {escape(EVENT_NAME)}. We look forward to welcoming you!</p>
       <p style="margin:16px 0 0 0;font-size:14px;color:#16336E;">Best Regards,</p>
-      <p style="margin:2px 0 0 0;font-size:14px;font-weight:bold;color:#16336E;">{escape(EVENT_NAME)} — Organizing Team</p>
-      <p style="margin:2px 0 0 0;font-size:13px;color:#3D4C63;">{escape(EVENT_ORGANIZER)}</p>
-      <p style="margin:10px 0 0 0;font-size:12px;line-height:1.8;color:#5B6B85;">{contacts_html}</p>
-      <p style="margin:10px 0 0 0;font-size:11px;color:#8A97A8;">Sent by {escape(EMAIL_FROM_NAME)}. We never ask for your password or card details by email.</p>
+      <p style="margin:2px 0 0 0;font-size:14px;font-weight:bold;color:#16336E;">{escape(EVENT_ORGANIZER)}</p>
+      <p style="margin:2px 0 0 0;font-size:13px;color:#3D4C63;">{escape(SENDER_CONTACT)}</p>
+      <p style="margin:10px 0 0 0;font-size:11px;color:#8A97A8;">Sent by {escape(EVENT_NAME)}. We never ask for your password or card details by email.</p>
     </td></tr>
   </table>
 </td></tr>

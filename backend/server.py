@@ -49,10 +49,9 @@ FEE_RULES = {
         {"id": "with_accommodation", "label": "With Accommodation", "amount": 800000, "currency": INR, "enabled": True},
         {"id": "without_accommodation", "label": "Without Accommodation", "amount": 500000, "currency": INR, "enabled": True},
     ],
-    # Student without accommodation keeps the configured student fee (₹2,000 + 18% GST = ₹2,360);
-    # with accommodation adds the same ₹3,000 stay component as every other category (₹5,000 + GST = ₹5,900)
+    # Student: accommodation-free registration only (₹2,000 + 18% GST = ₹2,360) —
+    # the With-Accommodation option was removed per organizer request (2026-12-07)
     "Student-Cardiovascular Technology": [
-        {"id": "with_accommodation", "label": "With Accommodation", "amount": 500000, "currency": INR, "enabled": True},
         {"id": "without_accommodation", "label": "Without Accommodation", "amount": 200000, "currency": INR, "enabled": True},
     ],
     "International Delegate": [
@@ -135,12 +134,11 @@ def price_for(rule: dict) -> dict:
 
 
 def preview_for(options: list, rule: dict) -> dict:
-    multi = len(options) > 1
     if rule["amount"] is None:
-        return {"accommodation": rule["id"] if multi else None, "label": rule["label"], "total": None,
+        return {"accommodation": rule["id"], "label": rule["label"], "total": None,
                 "currency": None, "enabled": False, "reason": rule.get("reason")}
     p = price_for(rule)
-    return {"accommodation": rule["id"] if multi else None, "label": rule["label"], "total": p["total"],
+    return {"accommodation": rule["id"], "label": rule["label"], "total": p["total"],
             "currency": p["currency"], "enabled": rule["enabled"], "reason": rule.get("reason")}
 
 

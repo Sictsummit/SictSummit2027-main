@@ -278,10 +278,13 @@ export const RegistrationModal = ({ open, onClose, onConfirmed, onProceed, prefi
           {category && requiresAcc && (
             <Field label="Accommodation" error={errors.accommodation}>
               <div role="radiogroup" aria-label="Accommodation" className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                {[
-                  { id: "with_accommodation", label: "With Accommodation" },
-                  { id: "without_accommodation", label: "Without Accommodation" }
-                ].map(({ id, label }) => (
+                {(catConfig?.pricing?.length
+                  ? catConfig.pricing.filter((p) => p.accommodation).map((p) => ({ id: p.accommodation, label: p.label }))
+                  : [
+                      { id: "with_accommodation", label: "With Accommodation" },
+                      { id: "without_accommodation", label: "Without Accommodation" }
+                    ]
+                ).map(({ id, label }) => (
                   <label
                     key={id}
                     className={`flex min-h-[48px] cursor-pointer items-center gap-2.5 rounded-xl border px-4 py-3 text-sm font-bold transition ${
