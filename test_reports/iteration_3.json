@@ -1,0 +1,27 @@
+{
+  "summary": "Independent end-to-end verification of the Resend email fix. All items on the review checklist PASS. 17/17 pytest tests pass (test_sict_registration.py + test_supabase_email_integration.py). A dedicated e2e script (/app/backend/tests/e2e_verify.py) exercised the full trigger matrix, real delivery to delivered@resend.dev, admin notification to sictsummit@gmail.com via the organizer's own Resend account (onboarding@resend.dev sender), exactly-once on repeat test-pay, resubmit-while-pending (no send), Supabase mirroring of both email_status/admin_email_status, and the email HTML content/subject/safe-gate build. Backend logs confirm 'Email accepted ... via managed Resend integration' for the delegate and 'Email accepted ... via own Resend account (from onboarding@resend.dev)' for the admin for the same pass_id SICT27-3ETH43. The Supabase row mirrors registration_status=confirmed, email_status=sent, admin_email_status=sent, payment_method=UPI, payment_reference=test_pay_*, total_amount=590000, ticket_type='Without Accommodation'. The earlier (iteration_2) Supabase merge() UniqueViolation bug is now fixed (database.upsert_registration uses pg_insert().on_conflict_do_update(index_elements=[id])). Frontend home renders; PaymentPage banner copy is 'will be sent to {email} once your payment is completed' and Confirmation email-note is gated on email_status === 'sent' as required.",
+  "backend_issues": {"critical": [], "minor": [
+    {"endpoint": "post_registration_tasks", "issue": "The 5-minute stuck-claim recovery is only triggered on the next payment-triggered send. A pending registration whose first email ever ends up in the 'sending' claim window without a subsequent payment call would stay stuck past 5 minutes — in practice harmless (nothing triggers a delegate/admin send without a payment call anyway), but a periodic reaper would be more defensive."},
+    {"endpoint": "ACCOMMODATION_EXEMPT", "issue": "Empty list leaves dead branches in create_registration (carried over, harmless)."}
+  ]},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": [
+    "/app/backend/tests/test_sict_registration.py",
+    "/app/backend/tests/test_supabase_email_integration.py",
+    "/app/backend/tests/e2e_verify.py",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "emailer.send_email treats every HTTPStatusError the same — 429 rate_limited from the managed proxy is still terminal and burns the atomic claim as 'failed'. Harmless in the current environment (not seen during this run), but adding retry/backoff on 429 (and possibly on transient 5xx) would prevent a transient quota blip from permanently marking a record as 'failed' with no automatic recovery.",
+    "_deliver_email's 'stuck claim' predicate requires another payment-triggered call to be unstuck; a tiny periodic sweep (e.g. on startup) would make it fully self-healing."
+  ],
+  "updated_files": ["/app/backend/tests/e2e_verify.py"],
+  "success_rate": {"backend": "100% (17/17 pytest + 100% e2e matrix)", "frontend": "100% (home renders, banner/note copy correct per source)"},
+  "test_credentials": "N/A — no auth. REACT_APP_BACKEND_URL used; secrets never printed.",
+  "seed_data_creation": "Cleared the pre-existing delivered@resend.dev record from Mongo + Supabase before testing (as instructed). Created several TEST_* and one delivered@resend.dev registration during e2e. All records are TEST_-prefixed except the single delivered@resend.dev which was the requested real-delivery probe.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "The email fix is verified end-to-end. Delegate confirmation goes through the managed Resend integration; admin notification goes through the organizer's own Resend account via onboarding@resend.dev to the account owner (sictsummit@gmail.com). Provider IDs are populated in both Mongo (email_provider_id, admin_email_provider_id) and the Supabase mirror. /app/backend/tests/e2e_verify.py is a manual script (not pytest) that prints the full matrix including a log grep on /var/log/supervisor/backend.err.log for the pass_id used. If re-running, clean the delivered@resend.dev record from BOTH stores first.",
+  "rca of the issue": "Original bug: delegate confirmation emails were not being delivered. ROOT CAUSE (per main agent, confirmed here): the organizer's RESEND_FROM_ADDRESS is a gmail.com address which Resend can never verify, so direct sends from the organizer's Resend account to arbitrary recipients were being 403-rejected. FIX verified: (1) delegate confirmation now routes through the Emergent-managed Resend integration (verified platform domain) whenever _gmail_blocked() is true, which reliably delivered to delivered@resend.dev in this run (id 01a2515b-87d4-...); (2) admin notification routes through the organizer's own Resend account with the onboarding@resend.dev sender, which delivers only to the Resend account owner's inbox — delivered to sictsummit@gmail.com in this run (id 01a2515b-88ba-...); (3) both only fire after status=='confirmed' (verify_payment / successful test_pay pass send_emails=True); submission/checkout/failed-payment never send anything; (4) exactly-once is enforced by atomic Mongo claims on email_status and admin_email_status independently, with a 5-minute stuck-claim recovery."
+}
