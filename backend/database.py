@@ -4,6 +4,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from dotenv import load_dotenv
+from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from models import RegistrationRow
@@ -47,28 +49,31 @@ async def upsert_registration(reg, pricing: dict) -> bool:
     """Mirror a registration (and its latest payment/email state) into Supabase.
 
     Never raises: a Supabase outage must not lose or break a registration.
+    Uses a true PostgreSQL INSERT ... ON CONFLICT DO UPDATE (session.merge() is
+    unreliable across the transaction pooler and fails with duplicate-key errors
+    on every update path).
     """
     if AsyncSessionLocal is None:
         return False
     try:
         ticket_type = ACC_LABELS.get(reg.accommodation or "", "Standard")
-        row = RegistrationRow(
-            id=reg.id,
-            pass_id=reg.pass_id,
-            full_name=reg.full_name,
-            email=reg.email,
-            mobile=reg.mobile,
-            hospital=reg.hospital,
-            designation=reg.designation,
-            category=reg.category,
-            ticket_type=ticket_type,
-            years_experience=reg.years_experience or 0,
-            area_of_interest=reg.area_of_interest,
-            city=reg.city,
-            state=reg.state,
-            country=reg.country,
-            number_of_delegates=1,
-            selected_options={
+        fields = {
+            "id": reg.id,
+            "pass_id": reg.pass_id,
+            "full_name": reg.full_name,
+            "email": reg.email,
+            "mobile": reg.mobile,
+            "hospital": reg.hospital,
+            "designation": reg.designation,
+            "category": reg.category,
+            "ticket_type": ticket_type,
+            "years_experience": reg.years_experience or 0,
+            "area_of_interest": reg.area_of_interest,
+            "city": reg.city,
+            "state": reg.state,
+            "country": reg.country,
+            "number_of_delegates": 1,
+            "selected_options": {
                 "accommodation": ticket_type,
                 "area_of_interest": reg.area_of_interest,
                 "years_experience": reg.years_experience or 0,
@@ -76,25 +81,30 @@ async def upsert_registration(reg, pricing: dict) -> bool:
                 "state": reg.state,
                 "country": reg.country,
             },
-            base_amount=int(pricing.get("base", 0)),
-            tax_label=str(pricing.get("tax_label", "")),
-            tax_rate=int(pricing.get("tax_rate", 18)),
-            tax_amount=int(pricing.get("tax_amount", 0)),
-            total_amount=int(reg.fee_amount or pricing.get("total", 0)),
-            currency=reg.currency or "INR",
-            registration_status=reg.status,
-            payment_mode=reg.payment_mode,
-            payment_method=reg.payment_method,
-            payment_reference=reg.payment_id,
-            email_status=reg.email_status,
-            email_error=reg.email_error,
-            email_provider_id=reg.email_provider_id,
-            email_sent_at=_parse_dt(reg.email_sent_at),
-            registration_date=_parse_dt(reg.created_at) or datetime.now(timezone.utc),
-            updated_at=datetime.now(timezone.utc),
-        )
+            "base_amount": int(pricing.get("base", 0)),
+            "tax_label": str(pricing.get("tax_label", "")),
+            "tax_rate": int(pricing.get("tax_rate", 18)),
+            "tax_amount": int(pricing.get("tax_amount", 0)),
+            "total_amount": int(reg.fee_amount or pricing.get("total", 0)),
+            "currency": reg.currency or "INR",
+            "registration_status": reg.status,
+            "payment_mode": reg.payment_mode,
+            "payment_method": reg.payment_method,
+            "payment_reference": reg.payment_id,
+            "email_status": reg.email_status,
+            "email_error": reg.email_error,
+            "email_provider_id": reg.email_provider_id,
+            "email_sent_at": _parse_dt(reg.email_sent_at),
+            "registration_date": _parse_dt(reg.created_at) or datetime.now(timezone.utc),
+            "updated_at": datetime.now(timezone.utc),
+        }
         async with AsyncSessionLocal() as session:
-            await session.merge(row)
+            stmt = pg_insert(RegistrationRow).values(**fields)
+            stmt = stmt.on_conflict_do_update(
+                index_elements=[RegistrationRow.__table__.c.id],
+                set_={key: stmt.excluded[key] for key in fields if key != "id"},
+            )
+            await session.execute(stmt)
             await session.commit()
         return True
     except Exception as exc:

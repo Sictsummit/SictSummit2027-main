@@ -1,0 +1,62 @@
+{
+  "summary": "Independent verification of the Supabase mirror + Resend email integration for SICT 2027. Wrote /app/backend/tests/test_supabase_email_integration.py (6 tests) in addition to the existing 12-test regression. 17/18 pytest cases pass. Found a CRITICAL backend bug: the Supabase mirror's UPDATE path is broken — `session.merge()` in database.upsert_registration fails with duplicate-key / unique_violation on every post-insert update when talking to the Supabase transaction pooler. Net effect: once a row is first inserted (pending_payment/pending email), it is NEVER updated. Confirmed from Supabase: 29 Mongo-confirmed registrations are still stored as 'pending_payment' with payment_method=NULL / payment_reference=NULL, and 4 rows are stuck in email_status='sending'. Backend logs show hundreds of 'Supabase sync failed ... UniqueViolationError duplicate key value violates unique constraint registrations_pkey' entries following every verify_payment/test-pay and every email-retry. Also saw 'email rate_limited (429)' from the Emergent email proxy, which caused all fresh sends (including would-be deliverable ones) to fail during the test run; this means the retry-on-payment path cannot currently push failed->sent in this environment. Frontend UI is working: success banner on payment page, Registration ID visible, confirmation-email-note correctly hidden when email_status=failed, no mobile overflow at 390px, no frontend leakage of DATABASE_URL / EMERGENT_EMAIL_KEY / supabase strings (grep clean).",
+  "backend_issues": {
+    "critical": [
+      {
+        "endpoint": "database.upsert_registration (called from post_registration_tasks)",
+        "issue": "session.merge() fails on every UPDATE path with UniqueViolationError on registrations_pkey when using the Supabase transaction pooler (statement_cache_size=0). Supabase rows are inserted on first registration but NEVER updated afterwards — so Supabase has stale 'pending_payment' / payment_method=NULL rows for every record that advanced to confirmed in Mongo. Reproduction: 29/37 TEST rows in Supabase are confirmed in Mongo but pending_payment in Supabase. Backend logs are flooded with: 'Supabase sync failed for SICT27-XXXXXX: (asyncpg.UniqueViolationError) duplicate key value violates unique constraint registrations_pkey'. Fix: replace session.merge() with sqlalchemy.dialects.postgresql.insert(RegistrationRow).values(...).on_conflict_do_update(index_elements=[...]) — PgBouncer transaction pooler + merge() is unsafe; use true PG UPSERT.",
+        "priority": "CRITICAL"
+      },
+      {
+        "endpoint": "Email proxy / emailer.send_email",
+        "issue": "Emergent managed email proxy is returning HTTP 429 rate_limited ('email rate limit exceeded') for all sends during testing, so even deliverable addresses (e.g. delivered@resend.dev) currently land as email_status=failed in both Mongo and Supabase. This may be a transient quota issue but it means the 'retry-on-payment moves failed->sent' guarantee cannot be verified end-to-end right now.",
+        "priority": "HIGH"
+      }
+    ],
+    "minor": [
+      {
+        "endpoint": "post_registration_tasks",
+        "issue": "4 Supabase rows are stuck in email_status='sending' (never resolved to sent/failed). Likely the Mongo second update (releasing the claim) succeeded but the follow-up upsert wrote the old 'sending' snapshot — OR the task crashed between claim and resolution. Either way, the atomic-claim exactly-once guard can leave rows mirrored as 'sending' indefinitely because no pass re-tries them (claim predicate only matches pending/failed)."
+      },
+      {
+        "endpoint": "ACCOMMODATION_EXEMPT",
+        "issue": "Empty list leaves dead branches in create_registration — harmless but worth cleaning (carried over from iter_1)."
+      }
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_sict_registration.py",
+    "/app/backend/tests/test_supabase_email_integration.py",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "action_items": [
+    "CRITICAL: Rewrite database.upsert_registration to use PostgreSQL INSERT ... ON CONFLICT (id) DO UPDATE SET ... (sqlalchemy.dialects.postgresql.insert().on_conflict_do_update) instead of session.merge(). This is the root cause of Supabase rows never progressing past pending_payment.",
+    "Backfill / resync the existing 29 Supabase 'pending_payment' rows once the upsert is fixed — they are Mongo-confirmed but Supabase shows them unpaid.",
+    "Resolve the Emergent email proxy 429 rate-limit so sent-path emails can actually land, OR add a cooldown + exponential-backoff retry around emailer.send_email so a 429 is not treated as a terminal failure that burns the atomic claim.",
+    "Add a recovery path for rows left in email_status='sending' (e.g. a short TTL on 'sending' claims, or include 'sending' in the retry predicate after N minutes)."
+  ],
+  "critical_code_review_comments": [
+    "database.py:97 — session.merge() with the Supabase transaction pooler + statement_cache_size=0 is unsafe because merge's internal SELECT can miss the row under the pooler and then issue a plain INSERT that violates the PK. Must use dialect-level ON CONFLICT DO UPDATE.",
+    "server.py:180-199 deliver_registration_email: the atomic claim predicate (pending/failed -> sending) is correct for exactly-once, but a crash between the Mongo claim flip and the Mongo resolution leaves the record unreachable to any retry (sending is not in the retry predicate). Add a timeout-based recovery.",
+    "server.py:205-211 post_registration_tasks swallows all exceptions silently — fine for resilience, but combined with the merge bug it hides the Supabase failures from end-users while leaving the mirror permanently stale. Consider a lightweight metric/counter.",
+    "emailer.py:132-144 treats every HTTPStatusError the same — 429 rate_limited should be transient (retry later with backoff) rather than counted as a terminal failure that resolves the claim to 'failed'."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_supabase_email_integration.py"
+  ],
+  "success_rate": {
+    "backend": "94% (17/18 pytest; 1 failure exposes the merge bug)",
+    "frontend": "100% (banner, Registration ID, email-note conditional rendering, mobile 390px overflow-free)"
+  },
+  "test_credentials": "N/A — no auth; frontend REACT_APP_BACKEND_URL used; DATABASE_URL and EMERGENT_EMAIL_KEY never printed.",
+  "seed_data_creation": "Created ~8 fresh TEST_<uuid>@example.com registrations via the public API during testing. Not deleted (no admin delete endpoint; records are TEST_-prefixed per rules). The failing test scenario intentionally ran a CVT with-accommodation -> test-pay success -> Spouse different-selection flow on a fresh email; Mongo row is correct, Supabase row is stale (per the critical bug).",
+  "retest_needed": true,
+  "main_agent_can_self_test": false,
+  "context_for_next_testing_agent": "Regression suite now at /app/backend/tests/ (test_sict_registration.py + test_supabase_email_integration.py — 18 tests). The one failing test (TestDuplicateSupabaseUnchanged::test_different_selection_leaves_supabase_row_unchanged) is a true backend defect, not a flaky test — do NOT weaken it. It fails on `row_before.registration_status == 'confirmed'` because the Supabase UPDATE path is broken (session.merge + Supabase pooler). Once database.upsert_registration is rewritten with on_conflict_do_update, this test should pass. Also note: the Emergent email proxy was returning 429 rate_limited during this run — if all new emails show email_status=failed with a 429 message, that is an environment quota issue, not a code bug.",
+  "rca of the issue": "ROOT CAUSE — Supabase mirror stops at the initial INSERT: sqlalchemy's session.merge() in /app/backend/database.py works by (1) SELECT by PK, (2) INSERT if not found else UPDATE. On the Supabase transaction pooler with statement_cache_size=0, each merge() picks up a connection that does not reliably see the already-committed INSERT (likely a pooler/isolation quirk), so merge classifies the row as new and issues an INSERT, which PostgreSQL rejects with 'duplicate key value violates unique constraint registrations_pkey'. Because the entire upsert_registration is wrapped in a try/except that just logs 'Supabase mirror skipped', every subsequent lifecycle update (checkout, test-pay confirmed, email sent/failed) silently never lands in Supabase. REPRODUCTION — (a) POST /api/registrations -> row appears in Supabase as pending_payment/pending (ok); (b) POST /registrations/{id}/checkout + /test-pay success -> Mongo shows status=confirmed, payment_method=UPI, payment_reference=test_pay_xxx, but Supabase still shows pending_payment / NULL / NULL; (c) backend.err.log contains 'UniqueViolationError duplicate key value violates unique constraint registrations_pkey' at every attempt. MITIGATION — rewrite upsert_registration using `from sqlalchemy.dialects.postgresql import insert as pg_insert; stmt = pg_insert(RegistrationRow).values(**fields); stmt = stmt.on_conflict_do_update(index_elements=[RegistrationRow.id], set_={k: stmt.excluded[k] for k in fields if k != 'id'}); await session.execute(stmt); await session.commit()`. Then backfill the 29 stale 'pending_payment' rows by re-running the upsert for each Mongo-confirmed registration."
+}

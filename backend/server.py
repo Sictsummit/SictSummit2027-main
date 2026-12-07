@@ -8,7 +8,7 @@ import re
 import string
 import uuid
 from contextlib import suppress
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -178,9 +178,16 @@ def pricing_for_reg(reg: "Registration") -> dict:
 
 
 async def deliver_registration_email(reg: "Registration") -> "Registration":
-    """Send the confirmation email exactly once per registration via an atomic claim."""
+    """Send the confirmation email exactly once per registration via an atomic claim.
+
+    A claim older than 5 minutes (crash between claim and resolution) is recoverable.
+    """
+    claim_cutoff = (datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat()
     claim = await db.registrations.update_one(
-        {"id": reg.id, "email_status": {"$in": ["pending", "failed"]}},
+        {"id": reg.id, "$or": [
+            {"email_status": {"$in": ["pending", "failed"]}},
+            {"email_status": "sending", "updated_at": {"$lt": claim_cutoff}},
+        ]},
         {"$set": {"email_status": "sending", "updated_at": now_iso()}},
     )
     if not claim.modified_count:
