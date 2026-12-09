@@ -75,6 +75,7 @@ AREA_OPTIONS = [
     "Structural Heart Interventions",
     "Peripheral and Neurovascular Interventions",
     "Calcium Modifications",
+    "Others",
 ]
 
 INDEXES: dict[str, list[IndexModel]] = {
@@ -246,6 +247,8 @@ class Registration(BaseModel):
     category: str = ""
     years_experience: int = 0
     area_of_interest: str = ""
+    area_other: str = ""
+    presentation_interest: str = ""
     accommodation: str | None = None
     city: str = ""
     state: str = ""
@@ -281,6 +284,8 @@ class RegistrationCreate(BaseModel):
     category: str
     years_experience: int = Field(ge=0, le=70)
     area_of_interest: str
+    area_other: str = Field("", max_length=255)
+    presentation_interest: str
     accommodation: str | None = None
     city: str = Field(min_length=2, max_length=100)
     state: str = Field(min_length=1, max_length=100)
@@ -300,6 +305,21 @@ class RegistrationCreate(BaseModel):
     def valid_area(cls, v: str) -> str:
         if v not in AREA_OPTIONS:
             raise ValueError('Select a valid area of interest')
+        return v
+
+    @field_validator('area_other')
+    @classmethod
+    def area_other_needed(cls, v: str, info: ValidationInfo) -> str:
+        v = (v or '').strip()
+        if info.data.get('area_of_interest') == 'Others' and not v:
+            raise ValueError('Please specify your area of specialization')
+        return v
+
+    @field_validator('presentation_interest')
+    @classmethod
+    def valid_presentation_interest(cls, v: str) -> str:
+        if v not in ('Interested', 'Not Interested'):
+            raise ValueError('Select whether you are interested in presenting')
         return v
 
     @field_validator('accommodation')
@@ -385,7 +405,7 @@ async def create_registration(payload: RegistrationCreate, tasks: BackgroundTask
         reg = reg_from_doc(confirmed)
         detail_updates = {}
         # complete details missing on records created before the full form existed (never overwrite existing values)
-        for field in ("full_name", "hospital", "designation", "area_of_interest", "city", "state", "country", "mobile"):
+        for field in ("full_name", "hospital", "designation", "area_of_interest", "area_other", "presentation_interest", "city", "state", "country", "mobile"):
             new_val = getattr(payload, field)
             old_val = getattr(reg, field, "") or ""
             if new_val and str(new_val).strip() and not str(old_val).strip():

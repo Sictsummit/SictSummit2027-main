@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { motion } from "framer-motion";
-import { AlertTriangle, ChevronDown, Lock, MapPin, ShieldAlert, X } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ChevronDown, Lock, MapPin, Mic, ShieldAlert, X, XCircle } from "lucide-react";
 import { createCheckout, createRegistration, getEventConfig } from "@/lib/api";
-import { COUNTRIES, EVENT, STATES } from "@/constants/event";
+import { COUNTRIES, EVENT, REGISTRATION_EXCLUSIONS, REGISTRATION_INCLUSIONS, STATES } from "@/constants/event";
 
 const friendly = (e) => {
   const d = e?.response?.data?.detail;
@@ -27,7 +27,7 @@ const errCls = "mt-1.5 text-sm font-semibold text-crimson";
 
 const EMPTY = {
   full_name: "", hospital: "", designation: "", category: "", accommodation: null,
-  years_experience: "", area_of_interest: "", city: "", state: "", country: "", email: "", mobile: ""
+  years_experience: "", area_of_interest: "", area_other: "", city: "", state: "", country: "", email: "", mobile: ""
 };
 
 const FALLBACK_DISABLED = ["Industry Partner", "International Delegate"];
@@ -95,6 +95,8 @@ export const RegistrationModal = ({ open, onClose, onConfirmed, onProceed, prefi
   const [phase, setPhase] = useState("idle");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [presentationChoice, setPresentationChoice] = useState((prefill && prefill.presentation_interest) || "");
+  const [showPresentationStep, setShowPresentationStep] = useState(true);
   const [cfg, setCfg] = useState(null);
   const defaults = prefill
     ? { ...prefill, ...(initialCategory ? { category: initialCategory } : {}), accommodation: null }
@@ -149,6 +151,8 @@ export const RegistrationModal = ({ open, onClose, onConfirmed, onProceed, prefi
         category: values.category,
         years_experience: isStudent ? 0 : Number(values.years_experience),
         area_of_interest: values.area_of_interest,
+        area_other: (values.area_other || "").trim(),
+        presentation_interest: presentationChoice,
         accommodation: values.accommodation || null,
         city: values.city.trim(),
         state: values.state,
@@ -233,6 +237,48 @@ export const RegistrationModal = ({ open, onClose, onConfirmed, onProceed, prefi
           </div>
         )}
 
+        {showPresentationStep && (
+          <div data-testid="presentation-interest-modal" className="mt-6 rounded-2xl border border-[#E3EAF3] bg-mist/60 p-5">
+            <div className="flex items-start gap-3">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-skyblue-deep/10 text-skyblue-deep">
+                <Mic className="h-4.5 w-4.5" />
+              </span>
+              <div>
+                <p className="text-sm font-extrabold text-navy-900">Are you interested in presenting at SICT Summit 2027?</p>
+                <p className="mt-1 text-xs leading-relaxed text-slate-500">Please choose one option to continue — this helps the scientific committee plan the sessions.</p>
+              </div>
+            </div>
+            <div className="mt-4 grid grid-cols-2 gap-3">
+              {[["yes", "Yes", "Interested"], ["no", "No", "Not Interested"]].map(([key, label, value]) => (
+                <button
+                  key={key}
+                  type="button"
+                  data-testid={`presentation-option-${key}`}
+                  aria-pressed={presentationChoice === value}
+                  onClick={() => setPresentationChoice(value)}
+                  className={`rounded-xl border px-4 py-3 text-sm font-extrabold transition ${presentationChoice === value ? "border-skyblue bg-skyblue/10 text-navy-900 shadow-[0_8px_20px_-10px_rgba(22,51,110,0.4)]" : "border-[#E3EAF3] bg-white text-slate-500 hover:border-skyblue/50"}`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              data-testid="presentation-continue-button"
+              disabled={!presentationChoice}
+              onClick={() => {
+                if (!presentationChoice) return;
+                onSavePrefill({ ...prefill, presentation_interest: presentationChoice });
+                setShowPresentationStep(false);
+              }}
+              className="mt-4 w-full rounded-full bg-navy-900 py-3 text-sm font-extrabold text-white transition hover:bg-skyblue-deep disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              Continue to Registration
+            </button>
+          </div>
+        )}
+
+        {!showPresentationStep && (
         <form
           data-testid="registration-form"
           onSubmit={handleSubmit(submit)}
@@ -348,6 +394,20 @@ export const RegistrationModal = ({ open, onClose, onConfirmed, onProceed, prefi
             </div>
           )}
 
+          {watch("area_of_interest") === "Others" && (
+            <Field label="Please Specify Your Area of Specialization" error={errors.area_other}>
+              <input
+                data-testid="registration-input-area-other"
+                className={inputCls}
+                placeholder="e.g. Cardiac Imaging Research"
+                {...register("area_other", {
+                  required: "Please specify your area of specialization",
+                  maxLength: { value: 255, message: "Maximum 255 characters" }
+                })}
+              />
+            </Field>
+          )}
+
           <div className="grid gap-4 sm:grid-cols-3">
             <Field label="City" error={errors.city}>
               <input data-testid="registration-input-city" className={inputCls} placeholder="City" {...register("city", { required: "City is required" })} />
@@ -414,6 +474,35 @@ export const RegistrationModal = ({ open, onClose, onConfirmed, onProceed, prefi
             </div>
           )}
 
+          <div data-testid="registration-inclusions-exclusions" className="grid gap-3 sm:grid-cols-2">
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-4">
+              <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.18em] text-emerald-700">
+                <CheckCircle2 className="h-3.5 w-3.5" /> Registration Inclusions
+              </p>
+              <p className="mt-1 text-xs font-bold text-navy-900">The registration fee includes:</p>
+              <ul className="mt-2 space-y-1.5 text-[13px] leading-relaxed text-slate-700">
+                {REGISTRATION_INCLUSIONS.map((item) => (
+                  <li key={item} className="flex gap-2">
+                    <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />{item}.
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <div className="rounded-xl border border-crimson/20 bg-crimson/5 p-4">
+              <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.18em] text-crimson">
+                <XCircle className="h-3.5 w-3.5" /> Registration Exclusions
+              </p>
+              <p className="mt-1 text-xs font-bold text-navy-900">The registration fee does not include:</p>
+              <ul className="mt-2 space-y-1.5 text-[13px] leading-relaxed text-slate-700">
+                {REGISTRATION_EXCLUSIONS.map((item) => (
+                  <li key={item} className="flex gap-2">
+                    <XCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-crimson" />{item}.
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+
           <button
             type="submit"
             data-testid="registration-submit-button"
@@ -429,6 +518,7 @@ export const RegistrationModal = ({ open, onClose, onConfirmed, onProceed, prefi
             {payModeLabel(cfg)}
           </p>
         </form>
+        )}
       </motion.div>
     </div>
   );

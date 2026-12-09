@@ -24,6 +24,8 @@ class RegistrationRow(Base):
     ticket_type: Mapped[str] = mapped_column(String(80))
     years_experience: Mapped[int] = mapped_column(Integer, default=0)
     area_of_interest: Mapped[str] = mapped_column(String(80))
+    area_other: Mapped[str] = mapped_column(String(255), default="")
+    presentation_interest: Mapped[str] = mapped_column(String(20), default="")
     city: Mapped[str] = mapped_column(String(100))
     state: Mapped[str] = mapped_column(String(100))
     country: Mapped[str] = mapped_column(String(100))

@@ -28,6 +28,8 @@ def _payload(category, accommodation, email=None, years=5):
         "category": category,
         "years_experience": years,
         "area_of_interest": "Imaging",
+        "area_other": "",
+        "presentation_interest": "Not Interested",
         "accommodation": accommodation,
         "city": "Vijayawada",
         "state": "Andhra Pradesh",

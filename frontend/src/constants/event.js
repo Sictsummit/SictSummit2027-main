@@ -26,7 +26,8 @@ export const EVENT = {
     "Imaging",
     "Structural Heart Interventions",
     "Peripheral and Neurovascular Interventions",
-    "Calcium Modifications"
+    "Calcium Modifications",
+    "Others"
   ],
   contacts: [
     { name: "Mr Bala A R V", phone: "+91 90595 00445", tel: "+919059500445" },
@@ -54,3 +55,26 @@ export const COUNTRIES = [
 ];
 
 export const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
+
+// Registration Inclusions & Exclusions — MUST stay identical to the backend
+// copies in /app/backend/emailer.py (rendered on the registration page and in
+// the delegate confirmation + admin notification emails).
+export const REGISTRATION_INCLUSIONS = [
+  "Conference access for all three days (January 29–31, 2027)",
+  "Conference kit and delegate materials",
+  "Friday Dinner – January 29, 2027",
+  "Saturday Breakfast – January 30, 2027",
+  "Saturday Lunch – January 30, 2027",
+  "Saturday Gala Dinner – January 30, 2027",
+  "Sunday Breakfast – January 31, 2027",
+  "Participation in scientific sessions and scheduled conference activities",
+  "Access to exhibitions, technology demonstrations, and academic workshops, wherever applicable and covered under the registration"
+];
+
+export const REGISTRATION_EXCLUSIONS = [
+  "Local transportation and transfers",
+  "Pickup or drop facilities from the airport, railway station, or bus station",
+  "Travel expenses to and from Vijayawada",
+  "Accommodation, unless specifically included in the selected registration category",
+  "Personal expenses or additional services beyond the stated inclusions"
+];

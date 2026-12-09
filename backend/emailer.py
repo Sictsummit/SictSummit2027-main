@@ -39,6 +39,28 @@ EVENT_ORGANIZER = "SCIT Summit Organizing Team"
 EVENT_VENUE = "Fortune Murali Park, Vijayawada"
 EVENT_DATES = "Jan 29 – 31, 2027"
 
+# Registration Inclusions & Exclusions — MUST stay identical to the frontend
+# copies in /app/frontend/src/constants/event.js (shown on the registration
+# page and included verbatim in the delegate + admin emails).
+REGISTRATION_INCLUSIONS = [
+    "Conference access for all three days (January 29–31, 2027)",
+    "Conference kit and delegate materials",
+    "Friday Dinner – January 29, 2027",
+    "Saturday Breakfast – January 30, 2027",
+    "Saturday Lunch – January 30, 2027",
+    "Saturday Gala Dinner – January 30, 2027",
+    "Sunday Breakfast – January 31, 2027",
+    "Participation in scientific sessions and scheduled conference activities",
+    "Access to exhibitions, technology demonstrations, and academic workshops, wherever applicable and covered under the registration",
+]
+REGISTRATION_EXCLUSIONS = [
+    "Local transportation and transfers",
+    "Pickup or drop facilities from the airport, railway station, or bus station",
+    "Travel expenses to and from Vijayawada",
+    "Accommodation, unless specifically included in the selected registration category",
+    "Personal expenses or additional services beyond the stated inclusions",
+]
+
 IST = timezone(timedelta(hours=5, minutes=30))
 ACC_LABELS = {"with_accommodation": "With Accommodation", "without_accommodation": "Without Accommodation"}
 STATUS_LABELS = {"pending_payment": "Pending Payment", "confirmed": "Confirmed", "payment_failed": "Payment Failed"}
@@ -238,6 +260,27 @@ def _ist_date(iso: str | None) -> str:
         return str(iso)
 
 
+def _inclusions_exclusions_html() -> str:
+    """The exact Inclusions/Exclusions shown on the registration page, formatted
+    as table rows for the email templates."""
+    inc = "".join(f"<li style='margin:3px 0;'>{escape(i)}</li>" for i in REGISTRATION_INCLUSIONS)
+    exc = "".join(f"<li style='margin:3px 0;'>{escape(e)}</li>" for e in REGISTRATION_EXCLUSIONS)
+    return f"""<tr><td style="padding:10px 28px 0 28px;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F0FAF4;border:1px solid #BFE5CF;border-radius:10px;padding:12px 16px;">
+        <tr><td style="font-size:11px;letter-spacing:2px;font-weight:bold;color:#1E7A46;padding-bottom:6px;">REGISTRATION INCLUSIONS</td></tr>
+        <tr><td style="font-size:12px;color:#2F4A3A;padding-bottom:4px;">The registration fee includes:</td></tr>
+        <tr><td><ul style="margin:0;padding-left:18px;font-size:12.5px;line-height:1.6;color:#2F4A3A;">{inc}</ul></td></tr>
+      </table>
+    </td></tr>
+    <tr><td style="padding:10px 28px 0 28px;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#FDF2F2;border:1px solid #F0C7C7;border-radius:10px;padding:12px 16px;">
+        <tr><td style="font-size:11px;letter-spacing:2px;font-weight:bold;color:#B3252F;padding-bottom:6px;">REGISTRATION EXCLUSIONS</td></tr>
+        <tr><td style="font-size:12px;color:#5F3A3A;padding-bottom:4px;">The registration fee does not include:</td></tr>
+        <tr><td><ul style="margin:0;padding-left:18px;font-size:12.5px;line-height:1.6;color:#5F3A3A;">{exc}</ul></td></tr>
+      </table>
+    </td></tr>"""
+
+
 def registration_email_html(reg, pricing: dict) -> str:
     ticket = ACC_LABELS.get(reg.accommodation or "", "Standard")
     status = STATUS_LABELS.get(reg.status, str(reg.status).replace("_", " ").title())
@@ -263,6 +306,8 @@ def registration_email_html(reg, pricing: dict) -> str:
         ("Selected Registration Option", ticket),
         ("Accommodation Status", acc_status),
         ("Number of Delegates", "1"),
+        ("Area of Specialization", reg.area_other if (reg.area_of_interest == "Others" and reg.area_other) else reg.area_of_interest),
+        ("Presentation Interest", reg.presentation_interest or "—"),
     ]
     rows_html = "".join(
         f"<tr><td style='padding:8px 12px;font-size:13px;color:#5B6B85;border-bottom:1px solid #E3EAF3;'>{escape(label)}</td>"
@@ -294,6 +339,7 @@ def registration_email_html(reg, pricing: dict) -> str:
       <p style="margin:0 0 8px 0;font-size:11px;letter-spacing:2px;font-weight:bold;color:#5B6B85;">SELECTED ADD-ONS</p>
       <ul style="margin:0;padding-left:20px;font-size:13px;color:#3D4C63;">{addons_html}</ul>
     </td></tr>
+    {_inclusions_exclusions_html()}
     <tr><td style="padding:16px 28px;">
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F4F8FC;border-radius:10px;padding:14px 16px;">
         <tr><td style="font-size:13px;color:#3D4C63;padding:2px 0;">Individual Amount</td><td align="right" style="font-size:13px;font-weight:bold;color:#16336E;">{escape(individual)}</td></tr>
@@ -338,6 +384,8 @@ def admin_email_html(reg, pricing: dict) -> str:
         ("Organization / Institution", reg.hospital),
         ("Designation", reg.designation),
         ("Years of Experience", str(reg.years_experience) if reg.years_experience else "—"),
+        ("Area of Specialization", reg.area_other if (reg.area_of_interest == "Others" and reg.area_other) else reg.area_of_interest),
+        ("Presentation Interest", reg.presentation_interest or "—"),
         ("Selected Payment Method", reg.payment_method or "—"),
         ("Registration Fee Paid", total),
         ("Payment Transaction ID", reg.payment_id or "—"),
@@ -369,6 +417,7 @@ def admin_email_html(reg, pricing: dict) -> str:
       <p style="margin:0 0 8px 0;font-size:11px;letter-spacing:2px;font-weight:bold;color:#5B6B85;">REGISTRATION DETAILS</p>
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #E3EAF3;border-radius:10px;background:#FAFCFE;">{rows_html}</table>
     </td></tr>
+    {_inclusions_exclusions_html()}
     <tr><td style="padding:8px 28px 24px 28px;">
       <p style="margin:10px 0 0 0;font-size:11px;color:#8A97A8;">Sent by {escape(EVENT_NAME)} admin notifications. We never ask for your password or card details by email.</p>
     </td></tr>
