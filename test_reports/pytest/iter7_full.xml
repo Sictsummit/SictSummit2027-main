@@ -1,0 +1,128 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="1" skipped="0" tests="73" time="108.945" timestamp="2026-12-10T13:04:48.438829+00:00" hostname="agent-env-17254838-6ed0-4913-824c-acd58b96e6b7"><testcase classname="tests.test_new_features.TestEmailContent" name="test_delegate_email_has_all_inclusions" time="0.000" /><testcase classname="tests.test_gate_matrix_and_failure" name="test_pricing_matrix_and_checkout_flags[Cardiovascular Technologist-without_accommodation-590000]" time="1.339" /><testcase classname="tests.test_new_features.TestEmailContent" name="test_delegate_email_has_all_exclusions" time="0.000" /><testcase classname="tests.test_new_features.TestEmailContent" name="test_delegate_email_has_area_other_and_presentation" time="0.000" /><testcase classname="tests.test_new_features.TestEmailContent" name="test_delegate_email_multi_interests" time="0.000" /><testcase classname="tests.test_new_features.TestEmailContent" name="test_delegate_email_non_others_shows_area" time="0.000" /><testcase classname="tests.test_new_features.TestEmailContent" name="test_delegate_email_legacy_string_interest" time="0.000" /><testcase classname="tests.test_new_features.TestEmailContent" name="test_admin_email_has_inclusions_exclusions_and_fields" time="0.000" /><testcase classname="tests.test_new_features.TestEmailContent" name="test_admin_email_case_presentation_values" time="0.000" /><testcase classname="tests.test_new_features.TestNewCategories" name="test_registration_and_checkout_amount[Doctor-with_accommodation-944000]" time="2.115" /><testcase classname="tests.test_gate_matrix_and_failure" name="test_pricing_matrix_and_checkout_flags[Cardiovascular Technologist-with_accommodation-944000]" time="1.717" /><testcase classname="tests.test_new_features.TestNewCategories" name="test_registration_and_checkout_amount[Doctor-without_accommodation-590000]" time="1.870" /><testcase classname="tests.test_gate_matrix_and_failure" name="test_pricing_matrix_and_checkout_flags[Student-Cardiovascular Technology-without_accommodation-236000]" time="1.749" /><testcase classname="tests.test_new_features.TestNewCategories" name="test_registration_and_checkout_amount[Nurse-with_accommodation-944000]" time="1.699" /><testcase classname="tests.test_gate_matrix_and_failure" name="test_pricing_matrix_and_checkout_flags[Student-Cardiovascular Technology-with_accommodation-944000]" time="1.977" /><testcase classname="tests.test_new_features.TestNewCategories" name="test_registration_and_checkout_amount[Nurse-without_accommodation-590000]" time="1.914" /><testcase classname="tests.test_gate_matrix_and_failure" name="test_pricing_matrix_and_checkout_flags[Doctor-without_accommodation-590000]" time="1.719" /><testcase classname="tests.test_new_features.TestNewCategories" name="test_registration_and_checkout_amount[Allied Healthcare Professionals-with_accommodation-944000]" time="1.857" /><testcase classname="tests.test_gate_matrix_and_failure" name="test_pricing_matrix_and_checkout_flags[Doctor-with_accommodation-944000]" time="1.724" /><testcase classname="tests.test_new_features.TestNewCategories" name="test_registration_and_checkout_amount[Allied Healthcare Professionals-without_accommodation-590000]" time="1.726" /><testcase classname="tests.test_gate_matrix_and_failure" name="test_pricing_matrix_and_checkout_flags[Nurse-without_accommodation-590000]" time="1.853"><failure message="requests.exceptions.JSONDecodeError: Expecting value: line 1 column 1 (char 0)">self = &lt;Response [500]&gt;, kwargs = {}
+
+    def json(self, **kwargs: Any) -&gt; Any:
+        r"""Decodes the JSON response body (if any) as a Python object.
+    
+        This may return a dictionary, list, etc. depending on what is in the response.
+    
+        :param \*\*kwargs: Optional arguments that ``json.loads`` takes.
+        :raises requests.exceptions.JSONDecodeError: If the response body does not
+            contain valid json.
+        """
+    
+        if not self.encoding and self.content and len(self.content) &gt; 3:
+            # No encoding set. JSON RFC 4627 section 3 states we should expect
+            # UTF-8, -16 or -32. Detect which one to use; If the detection or
+            # decoding fails, fall back to `self.text` (using charset_normalizer to make
+            # a best guess).
+            encoding = guess_json_utf(self.content)
+            if encoding is not None:
+                try:
+                    return complexjson.loads(self.content.decode(encoding), **kwargs)
+                except UnicodeDecodeError:
+                    # Wrong UTF codec detected; usually because it's not UTF-8
+                    # but some other 8-bit codec.  This is an RFC violation,
+                    # and the server didn't bother to tell us what codec *was*
+                    # used.
+                    pass
+                except JSONDecodeError as e:
+                    raise RequestsJSONDecodeError(e.msg, e.doc, e.pos)
+    
+        try:
+&gt;           return complexjson.loads(self.text, **kwargs)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+/root/.venv/lib/python3.11/site-packages/requests/models.py:1116: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/usr/local/lib/python3.11/json/__init__.py:346: in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/json/decoder.py:337: in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = &lt;json.decoder.JSONDecoder object at 0xfdccd5a37590&gt;
+s = 'Internal Server Error', idx = 0
+
+    def raw_decode(self, s, idx=0):
+        """Decode a JSON document from ``s`` (a ``str`` beginning with
+        a JSON document) and return a 2-tuple of the Python
+        representation and the index in ``s`` where the document ended.
+    
+        This can be used to decode a JSON document from a string that may
+        have extraneous data at the end.
+    
+        """
+        try:
+            obj, end = self.scan_once(s, idx)
+        except StopIteration as err:
+&gt;           raise JSONDecodeError("Expecting value", s, err.value) from None
+E           json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)
+
+/usr/local/lib/python3.11/json/decoder.py:355: JSONDecodeError
+
+During handling of the above exception, another exception occurred:
+
+category = 'Nurse', accommodation = 'without_accommodation'
+expected_amount = 590000
+
+    @pytest.mark.parametrize("category,accommodation,expected_amount", [
+        ("Cardiovascular Technologist", "without_accommodation", 590000),
+        ("Cardiovascular Technologist", "with_accommodation", 944000),
+        ("Student-Cardiovascular Technology", "without_accommodation", 236000),
+        ("Student-Cardiovascular Technology", "with_accommodation", 944000),
+        ("Doctor", "without_accommodation", 590000),
+        ("Doctor", "with_accommodation", 944000),
+        ("Nurse", "without_accommodation", 590000),
+        ("Allied Healthcare Professionals", "without_accommodation", 590000),
+        ("Others", "without_accommodation", 590000),
+    ])
+    def test_pricing_matrix_and_checkout_flags(category, accommodation, expected_amount):
+        reg = requests.post(f"{API}/registrations", json=_payload(category, accommodation)).json()
+        assert reg.get("id"), reg
+&gt;       ck = requests.post(f"{API}/registrations/{reg['id']}/checkout").json()
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_gate_matrix_and_failure.py:56: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = &lt;Response [500]&gt;, kwargs = {}
+
+    def json(self, **kwargs: Any) -&gt; Any:
+        r"""Decodes the JSON response body (if any) as a Python object.
+    
+        This may return a dictionary, list, etc. depending on what is in the response.
+    
+        :param \*\*kwargs: Optional arguments that ``json.loads`` takes.
+        :raises requests.exceptions.JSONDecodeError: If the response body does not
+            contain valid json.
+        """
+    
+        if not self.encoding and self.content and len(self.content) &gt; 3:
+            # No encoding set. JSON RFC 4627 section 3 states we should expect
+            # UTF-8, -16 or -32. Detect which one to use; If the detection or
+            # decoding fails, fall back to `self.text` (using charset_normalizer to make
+            # a best guess).
+            encoding = guess_json_utf(self.content)
+            if encoding is not None:
+                try:
+                    return complexjson.loads(self.content.decode(encoding), **kwargs)
+                except UnicodeDecodeError:
+                    # Wrong UTF codec detected; usually because it's not UTF-8
+                    # but some other 8-bit codec.  This is an RFC violation,
+                    # and the server didn't bother to tell us what codec *was*
+                    # used.
+                    pass
+                except JSONDecodeError as e:
+                    raise RequestsJSONDecodeError(e.msg, e.doc, e.pos)
+    
+        try:
+            return complexjson.loads(self.text, **kwargs)
+        except JSONDecodeError as e:
+            # Catch JSON-related errors and raise as requests.JSONDecodeError
+            # This aliases json.JSONDecodeError and simplejson.JSONDecodeError
+&gt;           raise RequestsJSONDecodeError(e.msg, e.doc, e.pos)
+E           requests.exceptions.JSONDecodeError: Expecting value: line 1 column 1 (char 0)
+
+/root/.venv/lib/python3.11/site-packages/requests/models.py:1120: JSONDecodeError</failure></testcase><testcase classname="tests.test_new_features.TestNewCategories" name="test_registration_and_checkout_amount[Others-with_accommodation-944000]" time="1.824" /><testcase classname="tests.test_gate_matrix_and_failure" name="test_pricing_matrix_and_checkout_flags[Allied Healthcare Professionals-without_accommodation-590000]" time="1.844" /><testcase classname="tests.test_new_features.TestNewCategories" name="test_registration_and_checkout_amount[Others-without_accommodation-590000]" time="1.807" /><testcase classname="tests.test_gate_matrix_and_failure" name="test_pricing_matrix_and_checkout_flags[Others-without_accommodation-590000]" time="1.734" /><testcase classname="tests.test_new_features.TestPresentationValidator" name="test_empty_presentation_rejected" time="0.889" /><testcase classname="tests.test_gate_matrix_and_failure" name="test_disabled_international_and_industry" time="0.608" /><testcase classname="tests.test_new_features.TestPresentationValidator" name="test_invalid_presentation_rejected" time="0.142" /><testcase classname="tests.test_new_features.TestPresentationValidator" name="test_legacy_yes_no_values_rejected" time="0.274" /><testcase classname="tests.test_new_features.TestPresentationValidator" name="test_willing_to_present_persisted" time="4.701" /><testcase classname="tests.test_gate_matrix_and_failure" name="test_failed_then_success_retry" time="4.844" /><testcase classname="tests.test_new_features.TestPresentationValidator" name="test_need_more_details_persisted" time="5.002" /><testcase classname="tests.test_public_payments_gate.TestCheckoutBlocked" name="test_registration_still_allowed_from_public_origin" time="0.125" /><testcase classname="tests.test_public_payments_gate.TestCheckoutBlocked" name="test_checkout_blocked_from_www" time="0.350" /><testcase classname="tests.test_public_payments_gate.TestCheckoutBlocked" name="test_checkout_blocked_from_apex" time="0.304" /><testcase classname="tests.test_public_payments_gate.TestCheckoutBlocked" name="test_checkout_still_works_without_public_origin" time="1.187" /><testcase classname="tests.test_public_payments_gate.TestCheckoutBlocked" name="test_test_pay_blocked_from_www" time="0.272" /><testcase classname="tests.test_public_payments_gate.TestCheckoutBlocked" name="test_verify_blocked_from_www" time="0.270" /><testcase classname="tests.test_new_features.TestMultiInterest" name="test_multiple_interests_saved_and_mirrored" time="4.637" /><testcase classname="tests.test_new_features.TestPresentationValidator" name="test_not_at_present_persisted" time="4.590" /><testcase classname="tests.test_new_features.TestMultiInterest" name="test_single_interest_still_works" time="0.228" /><testcase classname="tests.test_new_features.TestMultiInterest" name="test_empty_interests_rejected" time="0.137" /><testcase classname="tests.test_new_features.TestMultiInterest" name="test_invalid_interest_rejected" time="0.118" /><testcase classname="tests.test_new_features.TestMultiInterest" name="test_legacy_single_string_coerced" time="0.208" /><testcase classname="tests.test_new_features.TestOthersValidator" name="test_others_without_specify_rejected_422" time="0.156" /><testcase classname="tests.test_new_features.TestOthersValidator" name="test_others_alongside_other_interests_requires_specify" time="0.148" /><testcase classname="tests.test_new_features.TestOthersValidator" name="test_others_with_specify_accepted_and_mirrored" time="4.680" /><testcase classname="tests.test_sict_registration" name="test_checkout_amount[Cardiovascular Technologist-with_accommodation-944000]" time="1.465" /><testcase classname="tests.test_sict_registration" name="test_checkout_amount[Cardiovascular Technologist-without_accommodation-590000]" time="1.067" /><testcase classname="tests.test_sict_registration" name="test_checkout_amount[Spouse-with_accommodation-944000]" time="1.126" /><testcase classname="tests.test_new_features.TestOthersValidator" name="test_invalid_area_rejected" time="0.231" /><testcase classname="tests.test_sict_registration" name="test_checkout_amount[Spouse-without_accommodation-590000]" time="1.173" /><testcase classname="tests.test_public_payments_gate.TestEventFlag" name="test_preview_no_origin_not_blocked" time="0.128" /><testcase classname="tests.test_public_payments_gate.TestEventFlag" name="test_www_origin_blocked" time="0.871" /><testcase classname="tests.test_public_payments_gate.TestEventFlag" name="test_apex_origin_blocked" time="0.146" /><testcase classname="tests.test_sict_registration" name="test_checkout_amount[Student-Cardiovascular Technology-without_accommodation-236000]" time="1.062" /><testcase classname="tests.test_public_payments_gate.TestEventFlag" name="test_other_origin_not_blocked" time="0.127" /><testcase classname="tests.test_new_features.TestStudentWithAccommodation" name="test_student_both_options_priced" time="0.836" /><testcase classname="tests.test_sict_registration" name="test_checkout_amount[Student-Cardiovascular Technology-with_accommodation-944000]" time="1.153" /><testcase classname="tests.test_new_features.TestStudentWithAccommodation" name="test_student_with_acc_checkout_and_confirm" time="4.639" /><testcase classname="tests.test_sict_registration.TestEventConfig" name="test_event_config_shape" time="0.764" /><testcase classname="tests.test_sict_registration.TestEventConfig" name="test_disabled_categories" time="0.125" /><testcase classname="tests.test_supabase_email_integration.TestSupabaseMirror" name="test_cvt_with_accommodation_full_mirror" time="5.484" /><testcase classname="tests.test_sict_registration.TestDuplicate" name="test_same_selection_viewpass_different_flagged" time="3.197" /><testcase classname="tests.test_supabase_email_integration.TestSupabaseMirror" name="test_student_without_acc_pricing_mirror" time="4.593" /><testcase classname="tests.test_sict_registration.TestDuplicate" name="test_laya_record_consistency" time="0.145" /><testcase classname="tests.test_new_features.TestFullFlowOthersInterested" name="test_full_flow_others_willing_persisted_and_confirmed" time="8.309" /><testcase classname="tests.test_supabase_email_integration.TestExactlyOnceAndRetry" name="test_retry_on_payment_for_failed_email" time="24.950" /><testcase classname="tests.test_sict_registration.TestStudentFullFlow" name="test_student_without_acc_full_flow" time="6.598" /><testcase classname="tests.test_sict_registration.TestFailureRetry" name="test_failure_then_retry" time="4.762" /><testcase classname="tests.test_supabase_email_integration.TestDuplicateSupabaseUnchanged" name="test_different_selection_leaves_supabase_row_unchanged" time="16.298" /><testcase classname="tests.test_supabase_email_integration.TestExactlyOnceAndRetry" name="test_resubmit_same_email_no_duplicate_send" time="17.432" /><testcase classname="tests.test_supabase_email_integration.TestEmailPipeline" name="test_no_email_before_payment_then_failed_after" time="17.463" /></testsuite></testsuites>

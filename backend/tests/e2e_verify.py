@@ -3,8 +3,6 @@ Runs the full matrix requested by the reviewer and prints a summary.
 """
 import asyncio, os, sys, time, json
 from pathlib import Path
-import sys
-from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import requests
 import payments
