@@ -211,15 +211,18 @@ async def send_email(*, to: str, subject: str, html: str, kind: str = "delegate"
     """
     _assert_safe_email(subject, html)
     via_own, from_addr = False, None
-    if RESEND_API_KEY:
-        if kind == "admin":
-            via_own = True
-            from_addr, note = _resolve_from_address()
-            if note:
-                logger.warning(note)
-        elif not _gmail_blocked():
-            via_own = True
-            from_addr = RESEND_FROM_ADDRESS.strip()
+    if RESEND_API_KEY and not _gmail_blocked():
+        # own-account sends require a sender on a verified domain (non-gmail
+        # RESEND_FROM_ADDRESS); onboarding@resend.dev only reaches the account
+        # owner's inbox, so admin notifications use the managed proxy until the
+        # domain is verified — it delivers to any address (scitsummit@gmail.com).
+        via_own = True
+        from_addr = RESEND_FROM_ADDRESS.strip()
+    elif kind == "admin_owner" and RESEND_API_KEY:
+        # fallback: force the organizer's own account via onboarding@resend.dev
+        # — deliverable to the account owner's inbox only
+        via_own = True
+        from_addr = "onboarding@resend.dev"
     try:
         if via_own:
             return await _send_via_own(to, subject, html, from_addr)

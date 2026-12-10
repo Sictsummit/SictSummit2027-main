@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { motion } from "framer-motion";
 import { AlertTriangle, CheckCircle2, ChevronDown, Lock, MapPin, ShieldAlert, X, XCircle } from "lucide-react";
@@ -129,6 +129,13 @@ export const RegistrationModal = ({ open, onClose, onConfirmed, onProceed, prefi
       }
     : { ...EMPTY, category: initialCategory || "" };
   const { register, handleSubmit, watch, setValue, formState: { errors } } = useForm({ defaultValues: defaults, shouldUnregister: true });
+  const scrollRef = useRef(null);
+
+  useEffect(() => {
+    // give the scroll area keyboard focus so arrow / PageUp / PageDown keys
+    // scroll the form (not the background page)
+    if (scrollRef.current) scrollRef.current.focus({ preventScroll: true });
+  }, []);
 
   useEffect(() => {
     if (open) {
@@ -231,7 +238,7 @@ export const RegistrationModal = ({ open, onClose, onConfirmed, onProceed, prefi
         animate={{ opacity: 1, y: 0, scale: 1 }}
         transition={{ type: "spring", stiffness: 320, damping: 30 }}
         data-testid="registration-form-panel"
-        className="flex max-h-[94vh] w-full flex-col overflow-hidden rounded-t-3xl border border-[#E3EAF3] bg-white shadow-2xl sm:mx-auto sm:max-w-lg sm:rounded-3xl"
+        className="flex max-h-[90vh] w-full flex-col overflow-hidden overscroll-contain rounded-t-3xl border border-[#E3EAF3] bg-white shadow-2xl sm:mx-auto sm:max-w-lg sm:rounded-3xl"
       >
         <div className="flex items-start justify-between gap-4 border-b border-[#E3EAF3] px-6 pb-4 pt-6 sm:px-8 sm:pt-8">
           <div>
@@ -251,7 +258,13 @@ export const RegistrationModal = ({ open, onClose, onConfirmed, onProceed, prefi
             <X className="h-5 w-5" />
           </button>
         </div>
-        <div data-testid="registration-form-scroll-area" className="flex-1 overflow-y-auto px-6 pb-8 pt-5 sm:px-8">
+        <div
+          ref={scrollRef}
+          data-lenis-prevent
+          data-testid="registration-form-scroll-area"
+          tabIndex={-1}
+          className="flex-1 overflow-y-auto overscroll-contain px-6 pb-8 pt-5 [-webkit-overflow-scrolling:touch] outline-none sm:px-8"
+        >
 
         {error && (
           <div role="alert" data-testid="payment-failed-alert" className="mt-5 flex items-start gap-3 rounded-xl border border-crimson/30 bg-crimson/5 p-4 text-sm text-navy-900">
