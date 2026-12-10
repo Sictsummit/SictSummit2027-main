@@ -15,19 +15,22 @@ load_dotenv(Path(__file__).parent / '.env')
 
 logger = logging.getLogger(__name__)
 
-# Emergent managed email proxy. This is a CONSTANT — never read it from
-# os.environ, so it survives deployment.
+# Emergent managed email proxy — OPTIONAL. The organizer's own Resend account
+# (RESEND_API_KEY + RESEND_FROM_EMAIL on a domain verified in Resend) is the
+# primary integration. When EMERGENT_EMAIL_KEY is absent the managed proxy is
+# simply unavailable: sends that would use it fail with a clear, logged error
+# and the email status is marked failed — the backend NEVER crashes at import.
 EMAIL_BASE_URL = "https://integrations.emergentagent.com"
-EMAIL_KEY = os.environ["EMERGENT_EMAIL_KEY"]
-EMAIL_FROM_NAME = os.environ["EMAIL_FROM_NAME"]
+EMAIL_KEY = os.environ.get("EMERGENT_EMAIL_KEY")
+EMAIL_FROM_NAME = os.environ.get("EMAIL_FROM_NAME", "SCIT Summit Organizing Team")
 
 # Organizer's own Resend account (owner-approved option). When RESEND_API_KEY and
-# RESEND_FROM_ADDRESS (an address on a domain verified in Resend) are both present,
-# sends go through api.resend.com from that address; otherwise the managed proxy
-# above is used. No silent substitution: a missing address with a key present is an
-# explicit error, never a fallback to another sender.
+# RESEND_FROM_EMAIL (an address on a domain verified in Resend) are both present,
+# sends go through api.resend.com from that address. RESEND_FROM_ADDRESS is
+# accepted as a legacy alias. No silent substitution: a missing address with a key
+# present is an explicit error, never a fallback to another sender.
 RESEND_API_KEY = os.environ.get("RESEND_API_KEY")
-RESEND_FROM_ADDRESS = os.environ.get("RESEND_FROM_ADDRESS")
+RESEND_FROM_ADDRESS = (os.environ.get("RESEND_FROM_EMAIL") or os.environ.get("RESEND_FROM_ADDRESS") or "").strip() or None
 
 # Admin notification recipient (registration details go here after payment)
 ADMIN_EMAIL = os.environ.get("ADMIN_EMAIL", "")
@@ -189,6 +192,11 @@ async def _send_via_own(to: str, subject: str, html: str, from_addr: str) -> str
 
 
 async def _send_via_managed(to: str, subject: str, html: str) -> str | None:
+    if not EMAIL_KEY:
+        raise RuntimeError(
+            "Managed email proxy is not configured (EMERGENT_EMAIL_KEY missing) — configure "
+            "RESEND_API_KEY with a sender address on a domain verified in Resend (RESEND_FROM_EMAIL) "
+            "so registration emails can be delivered.")
     payload = {"to": [to], "subject": subject, "html": html, "from_name": EMAIL_FROM_NAME}
     async with httpx.AsyncClient(timeout=30) as client:
         resp = await client.post(f"{EMAIL_BASE_URL}/api/v1/email/send",

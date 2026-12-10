@@ -64,10 +64,15 @@ as they are, and existing registration data is preserved.
 **Option B (self-host):** deploy `backend/` to Render/Railway/Fly with
 `uvicorn server:app --host 0.0.0.0 --port $PORT` and migrate MongoDB to
 MongoDB Atlas (`mongodump`/`mongorestore`). Required env vars there:
-`MONGO_URL`, `DB_NAME`, `DATABASE_URL` (Supabase), email keys
-(`EMERGENT_EMAIL_KEY` / `RESEND_API_KEY`, `EMAIL_FROM_NAME`, `ADMIN_EMAIL`),
+`MONGO_URL`, `DB_NAME`, `DATABASE_URL` (Supabase), email credentials —
+`RESEND_API_KEY` + `RESEND_FROM_EMAIL` (a sender address on a domain verified
+in your own Resend account; `ADMIN_EMAIL` receives the organizer notification).
+`EMERGENT_EMAIL_KEY` is NOT required — the backend starts without it; without
+it the optional managed email proxy is simply unavailable and any send that
+would use it fails loudly (logged, email status marked failed). Also:
 `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `CORS_ORIGINS`,
-`PUBLIC_PAYMENTS_BLOCKED_ORIGINS`.
+`PUBLIC_PAYMENTS_BLOCKED_ORIGINS`, and optional `EMAIL_FROM_NAME`
+(sender display name; defaults to "SCIT Summit Organizing Team").
 
 After the backend URL is final, tighten `CORS_ORIGINS` from `*` to the exact
 site origins (`https://www.sictians.com,https://sictians.com,<preview origin>`).
