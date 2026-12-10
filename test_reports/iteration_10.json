@@ -1,0 +1,82 @@
+{
+  "summary": "Verified Razorpay LIVE-readiness, admin notification fallback chain, public payments gate, registration modal scrolling fix (desktop/tablet/mobile), footer contacts, and end-to-end submission. Fixed a real bug discovered during regression: f-string typo in /app/backend/server.py (lines 232/235/238) used f\"error\"/f\"provider_id\" (literal string) instead of the f[\"error\"]/f[\"provider_id\"] dict lookup from _EMAIL_FIELDS, so failed-email paths never persisted email_error/admin_email_error and the owner-Resend fallback never stored its provider id. After fix: 84/84 pytest passing (was 82/84). Backend/UI scenarios in the review request all pass.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "verifications": {
+    "pytest_regression": {"total": 84, "passed": 84, "failed": 0, "junit": "/app/test_reports/pytest/iter10_results.xml"},
+    "razorpay_live_readiness": {
+      "event_payment_mode": "razorpay",
+      "checkout_mode_CVT_without_acc": "razorpay",
+      "checkout_amount_paise": 590000,
+      "real_razorpay_test_order_id_present": true,
+      "bad_signature_http": 400,
+      "bad_signature_reg_status_after": "pending_payment",
+      "good_signature_http": 200,
+      "post_verify_reg_status": "confirmed",
+      "payment_id_persisted": true,
+      "order_id_persisted": true,
+      "fee_amount_persisted_paise": 590000
+    },
+    "admin_notification": {
+      "admin_email_status": "sent",
+      "delegate_email_status": "sent",
+      "log_evidence": "emailer: 'Email accepted for sictsummit@gmail.com via managed Resend integration' at 16:34:44",
+      "fallback_chain_observed_in_logs": "Yes — earlier 429 traffic triggered 'Admin notification via managed path failed … falling back to the organizer's own Resend account' lines (admin_owner kind). Fallback code path itself now correctly persists admin_email_error on failure after the f-string typo fix.",
+      "old_records_email_statuses_untouched": true
+    },
+    "public_payments_gate": {
+      "origin_www_sictians_com_checkout_mode": "disabled",
+      "reason_message": "Online payments will open soon."
+    },
+    "frontend_modal_scrolling": {
+      "desktop_1440x900": {"html_body_overflow": "hidden", "form_scroll_delta_px": 1312, "window_scrollY_delta": 0, "end_key_reaches_bottom": true, "submit_visible_at_bottom": true, "close_visible_at_bottom": true, "scroll_restored_on_close": true, "unlock_on_close": true, "reopen_relocks": true, "reclose_unlocks": true, "saved_scrollY_restored": 2765},
+      "tablet_820x1180":  {"html_body_overflow": "hidden", "form_scroll_delta_px": 1060, "window_scrollY_delta": 0, "end_key_reaches_bottom": true, "submit_visible_at_bottom": true, "close_visible_at_bottom": true, "scroll_restored_on_close": true, "unlock_on_close": true, "reopen_relocks": true, "reclose_unlocks": true, "saved_scrollY_restored": 4521},
+      "mobile_390x844":   {"html_body_overflow": "hidden", "form_scroll_delta_px": 1726, "window_scrollY_delta": 0, "end_key_reaches_bottom": true, "submit_visible_at_bottom": true, "close_visible_at_bottom": true, "scroll_restored_on_close": true, "unlock_on_close": true, "reopen_relocks": true, "reclose_unlocks": true, "saved_scrollY_restored": 4843}
+    },
+    "end_to_end_submission": {
+      "flow": "CVT without accommodation submit -> payment page",
+      "payment_summary_amount": "₹5,900",
+      "proceed_button_text": "Proceed to Pay ₹5,900",
+      "gateway_badge": "Razorpay"
+    },
+    "footer_and_contact": {
+      "footer_official_email_mailto": "mailto:sictsummit@gmail.com",
+      "footer_official_email_present_all_viewports": true,
+      "contact_official_email_present_all_viewports": true,
+      "horizontal_overflow_all_viewports": false
+    }
+  },
+  "bug_fix_rca": {
+    "file": "/app/backend/server.py",
+    "lines": [232, 235, 238],
+    "root_cause": "Python f-string literals f\"error\" / f\"provider_id\" were used in place of dict lookups f[\"error\"] / f[\"provider_id\"] against the _EMAIL_FIELDS mapping. On the fallback/failure branch this stored the failure under literal keys 'error'/'provider_id' instead of the real column names (email_error / admin_email_error / email_provider_id / admin_email_provider_id). Result: email_status was flipped to 'failed' but email_error stayed None, and the admin owner-Resend fallback never recorded its provider id.",
+    "reproduction": "Register a delegate with email ...@example.com, run checkout + /verify success. The managed proxy accepts but the delegate address bounces/rejects. Row's email_status becomes 'failed' while email_error remains null.",
+    "fix": "Replaced f\"error\" with f[\"error\"] and f\"provider_id\" with f[\"provider_id\"] inside the admin-fallback except branch and delegate failure branch.",
+    "verification": "tests/test_supabase_email_integration.py :: test_retry_on_payment_for_failed_email and test_no_email_before_payment_then_failed_after now pass; full pytest 84/84 green."
+  },
+  "test_report_links": [
+    "/app/test_reports/pytest/iter10_results.xml",
+    "/app/backend/tests/test_supabase_email_integration.py",
+    "/app/backend/tests/test_razorpay_live_checks.py",
+    "/app/backend/tests/test_public_payments_gate.py"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "Watch for the same f-string vs dict-lookup footgun elsewhere — a lint rule flagging zero-placeholder f-strings (f\"literal\") would prevent recurrence.",
+    "server.py still uses deprecated @app.on_event('startup'/'shutdown') — migrate to FastAPI lifespan handlers (carried over from iteration 9)."
+  ],
+  "updated_files": ["/app/backend/server.py"],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "test_credentials": "none needed",
+  "seed_data_creation": "A few TEST_ prefixed registrations created during verify.py + playwright flow (CVT without_accommodation, @example.com emails). No admin surface to delete via API; records are confined to the test DB.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "server.py admin-fallback branch (around line 220-240) was fixed this round. Pytest 84/84 passes. Frontend modal scrolling is solid across desktop/tablet/mobile. Public gate still only applies to payment endpoints (not /api/event). Razorpay still on TEST slots in preview as intended."
+}

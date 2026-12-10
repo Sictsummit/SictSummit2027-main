@@ -229,13 +229,13 @@ async def _deliver_email(reg: "Registration", kind: str) -> "Registration":
             # the primary path deliver directly.
             logger.warning("Admin notification via managed path failed (%s) — falling back to the organizer's own Resend account.", str(exc)[:160])
             try:
-                update[f"provider_id"] = await emailer.send_email(to=to, subject=subject, html=html, kind="admin_owner")
+                update[f["provider_id"]] = await emailer.send_email(to=to, subject=subject, html=html, kind="admin_owner")
             except Exception as exc2:
                 logger.error("Admin email fallback also failed for %s (to %s): %s", reg.pass_id, to, exc2)
-                update = {f["status"]: "failed", f"error": str(exc2)[:400]}
+                update = {f["status"]: "failed", f["error"]: str(exc2)[:400]}
         else:
             logger.error("%s email failed for %s (to %s): %s", kind.title(), reg.pass_id, to, exc)
-            update = {f["status"]: "failed", f"error": str(exc)[:400]}
+            update = {f["status"]: "failed", f["error"]: str(exc)[:400]}
     await db.registrations.update_one({"id": reg.id}, {"$set": {**update, "updated_at": now_iso()}})
     return await get_reg(reg.id)
 
