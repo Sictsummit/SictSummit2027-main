@@ -281,6 +281,24 @@ def _inclusions_exclusions_html() -> str:
     </td></tr>"""
 
 
+def interests_list(reg) -> list:
+    """Selected interests as a list — legacy records hold a single string."""
+    raw = reg.area_of_interest
+    if isinstance(raw, (list, tuple)):
+        return [str(i).strip() for i in raw if str(i).strip()]
+    return [raw.strip()] if isinstance(raw, str) and raw.strip() else []
+
+
+def interests_display(reg) -> str:
+    """Comma-joined interests; 'Others' is shown with the delegate's
+    specialization text (e.g. 'Imaging, Others — Cardiac AI Research')."""
+    interests = interests_list(reg)
+    text = ", ".join(interests)
+    if "Others" in interests and (reg.area_other or "").strip():
+        text = text.replace("Others", f"Others — {reg.area_other.strip()}")
+    return text or "—"
+
+
 def registration_email_html(reg, pricing: dict) -> str:
     ticket = ACC_LABELS.get(reg.accommodation or "", "Standard")
     status = STATUS_LABELS.get(reg.status, str(reg.status).replace("_", " ").title())
@@ -290,7 +308,7 @@ def registration_email_html(reg, pricing: dict) -> str:
     total = _fmt(reg.fee_amount or pricing.get("total", 0), reg.currency or "INR")
 
     addons = [
-        f"Area of Interest: {reg.area_of_interest}",
+        f"Area of Interest: {interests_display(reg)}" if interests_list(reg) else None,
         f"Years of Experience: {reg.years_experience}" if reg.years_experience else None,
         f"City: {reg.city}, State: {reg.state}, Country: {reg.country}",
     ]
@@ -306,7 +324,7 @@ def registration_email_html(reg, pricing: dict) -> str:
         ("Selected Registration Option", ticket),
         ("Accommodation Status", acc_status),
         ("Number of Delegates", "1"),
-        ("Area of Specialization", reg.area_other if (reg.area_of_interest == "Others" and reg.area_other) else reg.area_of_interest),
+        ("Area of Specialization", interests_display(reg)),
         ("Presentation Interest", reg.presentation_interest or "—"),
     ]
     rows_html = "".join(
@@ -384,7 +402,7 @@ def admin_email_html(reg, pricing: dict) -> str:
         ("Organization / Institution", reg.hospital),
         ("Designation", reg.designation),
         ("Years of Experience", str(reg.years_experience) if reg.years_experience else "—"),
-        ("Area of Specialization", reg.area_other if (reg.area_of_interest == "Others" and reg.area_other) else reg.area_of_interest),
+        ("Area of Specialization", interests_display(reg)),
         ("Presentation Interest", reg.presentation_interest or "—"),
         ("Selected Payment Method", reg.payment_method or "—"),
         ("Registration Fee Paid", total),

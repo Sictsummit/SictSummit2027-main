@@ -23,7 +23,7 @@ class RegistrationRow(Base):
     category: Mapped[str] = mapped_column(String(80), index=True)
     ticket_type: Mapped[str] = mapped_column(String(80))
     years_experience: Mapped[int] = mapped_column(Integer, default=0)
-    area_of_interest: Mapped[str] = mapped_column(String(80))
+    area_of_interest: Mapped[str] = mapped_column(Text, default="")  # comma-joined multi-select (migration 0004 widened varchar(80) → text)
     area_other: Mapped[str] = mapped_column(String(255), default="")
     presentation_interest: Mapped[str] = mapped_column(String(20), default="")
     city: Mapped[str] = mapped_column(String(100))

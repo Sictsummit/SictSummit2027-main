@@ -45,6 +45,13 @@ def _parse_dt(value: str | None) -> datetime | None:
         return None
 
 
+def _interests_list(reg) -> list:
+    raw = reg.area_of_interest
+    if isinstance(raw, (list, tuple)):
+        return [str(i).strip() for i in raw if str(i).strip()]
+    return [raw.strip()] if isinstance(raw, str) and raw.strip() else []
+
+
 async def upsert_registration(reg, pricing: dict) -> bool:
     """Mirror a registration (and its latest payment/email state) into Supabase.
 
@@ -68,7 +75,7 @@ async def upsert_registration(reg, pricing: dict) -> bool:
             "category": reg.category,
             "ticket_type": ticket_type,
             "years_experience": reg.years_experience or 0,
-            "area_of_interest": reg.area_of_interest,
+            "area_of_interest": ", ".join(_interests_list(reg)),
             "area_other": reg.area_other or "",
             "presentation_interest": reg.presentation_interest or "",
             "city": reg.city,
@@ -77,7 +84,7 @@ async def upsert_registration(reg, pricing: dict) -> bool:
             "number_of_delegates": 1,
             "selected_options": {
                 "accommodation": ticket_type,
-                "area_of_interest": reg.area_of_interest,
+                "area_of_interest": _interests_list(reg),
                 "area_other": reg.area_other or "",
                 "years_experience": reg.years_experience or 0,
                 "city": reg.city,

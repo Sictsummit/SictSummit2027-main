@@ -40,6 +40,17 @@ GST_RATE = float(os.environ.get('GST_RATE', '18'))
 # Categories that do NOT get the accommodation choice
 ACCOMMODATION_EXEMPT = []
 
+def _unpriced_options() -> list:
+    """Selectable category + accommodation combinations whose price the
+    organizer has not confirmed yet — checkout stays disabled."""
+    return [
+        {"id": "with_accommodation", "label": "With Accommodation", "amount": None, "currency": None, "enabled": False,
+         "reason": "Online payment is not available for this selection yet."},
+        {"id": "without_accommodation", "label": "Without Accommodation", "amount": None, "currency": None, "enabled": False,
+         "reason": "Online payment is not available for this selection yet."},
+    ]
+
+
 FEE_RULES = {
     "Cardiovascular Technologist": [
         {"id": "with_accommodation", "label": "With Accommodation", "amount": 800000, "currency": INR, "enabled": True},
@@ -49,10 +60,11 @@ FEE_RULES = {
         {"id": "with_accommodation", "label": "With Accommodation", "amount": 800000, "currency": INR, "enabled": True},
         {"id": "without_accommodation", "label": "Without Accommodation", "amount": 500000, "currency": INR, "enabled": True},
     ],
-    # Student: accommodation-free registration only (₹2,000 + 18% GST = ₹2,360) —
-    # the With-Accommodation option was removed per organizer request (2026-12-07)
+    # Student: both options (organizer-confirmed) —
+    # Without ₹2,000 + 18% GST = ₹2,360 · With ₹8,000 + 18% GST = ₹9,440
     "Student-Cardiovascular Technology": [
         {"id": "without_accommodation", "label": "Without Accommodation", "amount": 200000, "currency": INR, "enabled": True},
+        {"id": "with_accommodation", "label": "With Accommodation", "amount": 800000, "currency": INR, "enabled": True},
     ],
     "International Delegate": [
         {"id": "with_accommodation", "label": "With Accommodation", "amount": 20000, "currency": USD, "enabled": False,
@@ -66,6 +78,12 @@ FEE_RULES = {
         {"id": "without_accommodation", "label": "Without Accommodation", "amount": None, "currency": None, "enabled": False,
          "reason": "Online payment is not available for this selection yet."},
     ],
+    # New categories: selectable now — payment opens per category + accommodation
+    # combination once the organizer confirms its price
+    "Doctor": _unpriced_options(),
+    "Nurse": _unpriced_options(),
+    "Allied Healthcare Professionals": _unpriced_options(),
+    "Others": _unpriced_options(),
 }
 
 AREA_OPTIONS = [
@@ -246,7 +264,7 @@ class Registration(BaseModel):
     designation: str = ""
     category: str = ""
     years_experience: int = 0
-    area_of_interest: str = ""
+    area_of_interest: list[str] = Field(default_factory=list)
     area_other: str = ""
     presentation_interest: str = ""
     accommodation: str | None = None
@@ -276,6 +294,18 @@ class Registration(BaseModel):
     created_at: str = Field(default_factory=now_iso)
     updated_at: str = Field(default_factory=now_iso)
 
+    @field_validator('area_of_interest', mode='before')
+    @classmethod
+    def coerce_interests(cls, v):
+        """Legacy records hold a single interest string — coerce to a list."""
+        if v is None:
+            return []
+        if isinstance(v, str):
+            return [v.strip()] if v.strip() else []
+        if isinstance(v, (list, tuple)):
+            return [str(x).strip() for x in v if str(x).strip()]
+        return []
+
 
 class RegistrationCreate(BaseModel):
     full_name: str = Field(min_length=3, max_length=120)
@@ -283,7 +313,7 @@ class RegistrationCreate(BaseModel):
     designation: str = Field(min_length=2, max_length=120)
     category: str
     years_experience: int = Field(ge=0, le=70)
-    area_of_interest: str
+    area_of_interest: list[str]
     area_other: str = Field("", max_length=255)
     presentation_interest: str
     accommodation: str | None = None
@@ -302,24 +332,27 @@ class RegistrationCreate(BaseModel):
 
     @field_validator('area_of_interest')
     @classmethod
-    def valid_area(cls, v: str) -> str:
-        if v not in AREA_OPTIONS:
-            raise ValueError('Select a valid area of interest')
+    def valid_area(cls, v: list[str]) -> list[str]:
+        if not v:
+            raise ValueError('Select at least one area of interest')
+        for a in v:
+            if a not in AREA_OPTIONS:
+                raise ValueError('Select a valid area of interest')
         return v
 
     @field_validator('area_other')
     @classmethod
     def area_other_needed(cls, v: str, info: ValidationInfo) -> str:
         v = (v or '').strip()
-        if info.data.get('area_of_interest') == 'Others' and not v:
+        if 'Others' in (info.data.get('area_of_interest') or []) and not v:
             raise ValueError('Please specify your area of specialization')
         return v
 
     @field_validator('presentation_interest')
     @classmethod
     def valid_presentation_interest(cls, v: str) -> str:
-        if v not in ('Interested', 'Not Interested'):
-            raise ValueError('Select whether you are interested in presenting')
+        if v not in ('Willing to Present', 'Need more details', 'Not at present'):
+            raise ValueError('Select whether you would like to present a case')
         return v
 
     @field_validator('accommodation')
@@ -405,11 +438,14 @@ async def create_registration(payload: RegistrationCreate, tasks: BackgroundTask
         reg = reg_from_doc(confirmed)
         detail_updates = {}
         # complete details missing on records created before the full form existed (never overwrite existing values)
-        for field in ("full_name", "hospital", "designation", "area_of_interest", "area_other", "presentation_interest", "city", "state", "country", "mobile"):
+        for field in ("full_name", "hospital", "designation", "area_other", "presentation_interest", "city", "state", "country", "mobile"):
             new_val = getattr(payload, field)
             old_val = getattr(reg, field, "") or ""
             if new_val and str(new_val).strip() and not str(old_val).strip():
                 detail_updates[field] = str(new_val).strip()
+        # multi-select interests: fill only records that have none (earlier selections preserved)
+        if payload.area_of_interest and not reg.area_of_interest:
+            detail_updates["area_of_interest"] = payload.area_of_interest
         if payload.years_experience and not reg.years_experience:
             detail_updates["years_experience"] = payload.years_experience
 

@@ -1,8 +1,10 @@
 """Tests for the newly added registration features:
+- Multi-select Area of Interest (checkboxes) + legacy single-string coercion
 - 'Others' area of interest + mandatory area_other
-- presentation_interest validation + persistence
+- Case-presentation single-select (presentation_interest: Willing to Present /
+  Need more details / Not at present)
 - Inclusions/Exclusions present in delegate + admin email HTML
-- Supabase mirror of area_other / presentation_interest / selected_options
+- Supabase mirror of multi-interests, area_other, presentation_interest
 """
 import asyncio
 import os
@@ -53,9 +55,9 @@ def _payload(**overrides):
         "designation": "Technologist",
         "category": "Cardiovascular Technologist",
         "years_experience": 5,
-        "area_of_interest": "Imaging",
+        "area_of_interest": ["Imaging"],
         "area_other": "",
-        "presentation_interest": "Not Interested",
+        "presentation_interest": "Not at present",
         "accommodation": "without_accommodation",
         "city": "Vijayawada",
         "state": "Andhra Pradesh",
@@ -81,38 +83,82 @@ async def _fetch(reg_id, tries=20, delay=0.8):
         await engine.dispose()
 
 
+# ---- multi-select Area of Interest ----
+class TestMultiInterest:
+    def test_multiple_interests_saved_and_mirrored(self):
+        p = _payload(area_of_interest=["Imaging", "Others"], area_other="Cardiac AI Research")
+        r = requests.post(f"{API}/registrations", json=p)
+        assert r.status_code == 200, r.text
+        reg = r.json()
+        assert reg["area_of_interest"] == ["Imaging", "Others"]
+        row = asyncio.run(_fetch(reg["id"]))
+        assert row is not None
+        assert row.area_of_interest == "Imaging, Others"  # comma-joined text column
+        so = row.selected_options
+        assert so["area_of_interest"] == ["Imaging", "Others"]  # list preserved in JSON
+
+    def test_single_interest_still_works(self):
+        p = _payload(area_of_interest=["Calcium Modifications"])
+        reg = requests.post(f"{API}/registrations", json=p).json()
+        assert reg["area_of_interest"] == ["Calcium Modifications"]
+
+    def test_empty_interests_rejected(self):
+        r = requests.post(f"{API}/registrations", json=_payload(area_of_interest=[]))
+        assert r.status_code == 422
+
+    def test_invalid_interest_rejected(self):
+        r = requests.post(f"{API}/registrations", json=_payload(area_of_interest=["NotAnOption"]))
+        assert r.status_code == 422
+
+    def test_legacy_single_string_coerced(self):
+        """Records stored before multi-select hold one string — the API model
+        must read them as a one-element list (earlier selections preserved)."""
+        import server
+        reg = server.reg_from_doc({"id": "x", "email": "a@b.com", "mobile": "+919876543210",
+                                   "area_of_interest": "Imaging"})
+        assert reg.area_of_interest == ["Imaging"]
+        reg2 = server.reg_from_doc({"id": "x", "email": "a@b.com", "mobile": "+919876543210",
+                                    "area_of_interest": ""})
+        assert reg2.area_of_interest == []
+
+
 # ---- 'Others' validator ----
 class TestOthersValidator:
     def test_others_without_specify_rejected_422(self):
-        p = _payload(area_of_interest="Others", area_other="")
+        p = _payload(area_of_interest=["Others"], area_other="")
         r = requests.post(f"{API}/registrations", json=p)
         assert r.status_code == 422, r.text
         body = r.json()
         errs = str(body).lower()
         assert "area" in errs or "specialization" in errs or "specify" in errs
 
+    def test_others_alongside_other_interests_requires_specify(self):
+        p = _payload(area_of_interest=["Imaging", "Others"], area_other="")
+        r = requests.post(f"{API}/registrations", json=p)
+        assert r.status_code == 422
+
     def test_others_with_specify_accepted_and_mirrored(self):
-        p = _payload(area_of_interest="Others", area_other="Cardiac AI Research",
-                     presentation_interest="Interested")
+        p = _payload(area_of_interest=["Others"], area_other="Cardiac AI Research",
+                     presentation_interest="Willing to Present")
         r = requests.post(f"{API}/registrations", json=p)
         assert r.status_code == 200, r.text
         reg = r.json()
-        assert reg["area_of_interest"] == "Others"
+        assert reg["area_of_interest"] == ["Others"]
         assert reg["area_other"] == "Cardiac AI Research"
-        assert reg["presentation_interest"] == "Interested"
+        assert reg["presentation_interest"] == "Willing to Present"
         row = asyncio.run(_fetch(reg["id"]))
         assert row is not None
         assert row.area_of_interest == "Others"
         assert row.area_other == "Cardiac AI Research"
-        assert row.presentation_interest == "Interested"
+        assert row.presentation_interest == "Willing to Present"
 
     def test_invalid_area_rejected(self):
-        p = _payload(area_of_interest="NotAnOption")
+        p = _payload(area_of_interest=["NotAnOption"])
         r = requests.post(f"{API}/registrations", json=p)
         assert r.status_code == 422
 
 
-# ---- presentation_interest validator ----
+# ---- case presentation (presentation_interest) validator ----
 class TestPresentationValidator:
     def test_empty_presentation_rejected(self):
         p = _payload(presentation_interest="")
@@ -124,17 +170,28 @@ class TestPresentationValidator:
         r = requests.post(f"{API}/registrations", json=p)
         assert r.status_code == 422
 
-    def test_interested_persisted(self):
-        p = _payload(presentation_interest="Interested")
-        r = requests.post(f"{API}/registrations", json=p).json()
-        row = asyncio.run(_fetch(r["id"]))
-        assert row.presentation_interest == "Interested"
+    def test_legacy_yes_no_values_rejected(self):
+        for legacy in ("Interested", "Not Interested"):
+            r = requests.post(f"{API}/registrations", json=_payload(presentation_interest=legacy))
+            assert r.status_code == 422, legacy
 
-    def test_not_interested_persisted(self):
-        p = _payload(presentation_interest="Not Interested")
+    def test_willing_to_present_persisted(self):
+        p = _payload(presentation_interest="Willing to Present")
         r = requests.post(f"{API}/registrations", json=p).json()
         row = asyncio.run(_fetch(r["id"]))
-        assert row.presentation_interest == "Not Interested"
+        assert row.presentation_interest == "Willing to Present"
+
+    def test_need_more_details_persisted(self):
+        p = _payload(presentation_interest="Need more details")
+        r = requests.post(f"{API}/registrations", json=p).json()
+        row = asyncio.run(_fetch(r["id"]))
+        assert row.presentation_interest == "Need more details"
+
+    def test_not_at_present_persisted(self):
+        p = _payload(presentation_interest="Not at present")
+        r = requests.post(f"{API}/registrations", json=p).json()
+        row = asyncio.run(_fetch(r["id"]))
+        assert row.presentation_interest == "Not at present"
 
 
 # ---- Email HTML content ----
@@ -149,9 +206,9 @@ class _MockReg:
         self.category = kw.get("category", "Cardiovascular Technologist")
         self.accommodation = kw.get("accommodation", "with_accommodation")
         self.years_experience = kw.get("years_experience", 5)
-        self.area_of_interest = kw.get("area_of_interest", "Others")
+        self.area_of_interest = kw.get("area_of_interest", ["Others"])
         self.area_other = kw.get("area_other", "Cardiac AI Research")
-        self.presentation_interest = kw.get("presentation_interest", "Interested")
+        self.presentation_interest = kw.get("presentation_interest", "Willing to Present")
         self.city = kw.get("city", "Vijayawada")
         self.state = kw.get("state", "Andhra Pradesh")
         self.country = kw.get("country", "India")
@@ -186,23 +243,34 @@ class TestEmailContent:
 
     def test_delegate_email_has_area_other_and_presentation(self):
         html = registration_email_html(_MockReg(), self._pricing())
-        assert "Cardiac AI Research" in html  # area_other shown when area=Others
+        assert "Cardiac AI Research" in html  # area_other shown when Others selected
         assert "Area of Specialization" in html
         assert "Presentation Interest" in html
-        assert "Interested" in html
+        assert "Willing to Present" in html
         # Registration id + name + category present
         assert "SICT27-TESTXX" in html
         assert "Dr Test Delegate" in html
         assert "Cardiovascular Technologist" in html
 
+    def test_delegate_email_multi_interests(self):
+        html = registration_email_html(
+            _MockReg(area_of_interest=["Imaging", "Others"], area_other="Cardiac AI Research"),
+            self._pricing(),
+        )
+        assert "Imaging, Others — Cardiac AI Research" in html
+
     def test_delegate_email_non_others_shows_area(self):
         html = registration_email_html(
-            _MockReg(area_of_interest="Imaging", area_other=""),
+            _MockReg(area_of_interest=["Imaging"], area_other=""),
             self._pricing(),
         )
         assert "Imaging" in html
-        # 'Cardiac AI Research' must NOT be present when area != Others
+        # 'Cardiac AI Research' must NOT be present when Others is not selected
         assert "Cardiac AI Research" not in html
+
+    def test_delegate_email_legacy_string_interest(self):
+        html = registration_email_html(_MockReg(area_of_interest="Imaging", area_other=""), self._pricing())
+        assert "Imaging" in html
 
     def test_admin_email_has_inclusions_exclusions_and_fields(self):
         html = admin_email_html(_MockReg(), self._pricing())
@@ -214,28 +282,29 @@ class TestEmailContent:
         assert "Cardiac AI Research" in html
         assert "Area of Specialization" in html
         assert "Presentation Interest" in html
-        assert "Interested" in html
+        assert "Willing to Present" in html
         assert "SICT27-TESTXX" in html
         # subject contains pass id + name
         sub = admin_email_subject(_MockReg())
         assert "SICT27-TESTXX" in sub and "Dr Test Delegate" in sub
 
-    def test_admin_email_not_interested(self):
-        html = admin_email_html(
-            _MockReg(presentation_interest="Not Interested", area_of_interest="Imaging", area_other=""),
-            self._pricing(),
-        )
-        assert "Not Interested" in html
-        assert "Imaging" in html
+    def test_admin_email_case_presentation_values(self):
+        for value in ("Willing to Present", "Need more details", "Not at present"):
+            html = admin_email_html(
+                _MockReg(presentation_interest=value, area_of_interest=["Imaging"], area_other=""),
+                self._pricing(),
+            )
+            assert value in html, value
+            assert "Imaging" in html
 
 
-# ---- Full flow: Others + Interested end-to-end with Supabase verification ----
+# ---- Full flow: Others + case presentation end-to-end with Supabase verification ----
 class TestFullFlowOthersInterested:
-    def test_full_flow_others_interested_persisted_and_confirmed(self):
+    def test_full_flow_others_willing_persisted_and_confirmed(self):
         p = _payload(
-            area_of_interest="Others",
+            area_of_interest=["Others"],
             area_other="Cardiac AI Research",
-            presentation_interest="Interested",
+            presentation_interest="Willing to Present",
             category="Cardiovascular Technologist",
             accommodation="with_accommodation",
         )
@@ -249,9 +318,9 @@ class TestFullFlowOthersInterested:
         assert pay["fee_amount"] == 944000
         # Mongo echo
         api_reg = requests.get(f"{API}/registrations/{reg['id']}").json()
-        assert api_reg["area_of_interest"] == "Others"
+        assert api_reg["area_of_interest"] == ["Others"]
         assert api_reg["area_other"] == "Cardiac AI Research"
-        assert api_reg["presentation_interest"] == "Interested"
+        assert api_reg["presentation_interest"] == "Willing to Present"
         # Supabase mirror (poll for background mirror)
         async def _wait():
             engine, Session = _mk_session()
@@ -269,6 +338,48 @@ class TestFullFlowOthersInterested:
         assert row is not None
         assert row.area_of_interest == "Others"
         assert row.area_other == "Cardiac AI Research"
-        assert row.presentation_interest == "Interested"
+        assert row.presentation_interest == "Willing to Present"
         assert row.registration_status == "confirmed"
         assert row.total_amount == 944000
+
+
+# ---- Student with-accommodation pricing (organizer-confirmed ₹8,000 + 18% GST) ----
+class TestStudentWithAccommodation:
+    def test_student_both_options_priced(self):
+        r = requests.get(f"{API}/event").json()
+        student = next(c for c in r["categories"] if c["name"] == "Student-Cardiovascular Technology")
+        pricing = {p["accommodation"]: p for p in student["pricing"]}
+        assert pricing["without_accommodation"]["total"] == 236000
+        assert pricing["with_accommodation"]["total"] == 944000
+
+    def test_student_with_acc_checkout_and_confirm(self):
+        p = _payload(category="Student-Cardiovascular Technology",
+                     accommodation="with_accommodation", years=0)
+        reg = requests.post(f"{API}/registrations", json=p)
+        assert reg.status_code == 200, reg.text
+        reg = reg.json()
+        assert reg["accommodation"] == "with_accommodation"
+        ck = requests.post(f"{API}/registrations/{reg['id']}/checkout").json()
+        assert ck["amount"] == 944000
+        assert ck["breakdown"]["base"] == 800000
+        assert ck["breakdown"]["tax_amount"] == 144000
+        pay = requests.post(f"{API}/registrations/{reg['id']}/test-pay",
+                            json={"outcome": "success", "method": "upi"}).json()
+        assert pay["status"] == "confirmed"
+        assert pay["fee_amount"] == 944000
+
+
+# ---- New categories: selectable, checkout disabled until prices confirmed ----
+class TestNewCategories:
+    @pytest.mark.parametrize("name", ["Doctor", "Nurse", "Allied Healthcare Professionals", "Others"])
+    def test_registration_accepted_checkout_blocked(self, name):
+        p = _payload(category=name, accommodation="without_accommodation")
+        r = requests.post(f"{API}/registrations", json=p)
+        assert r.status_code == 200, r.text
+        reg = r.json()
+        assert reg["category"] == name
+        ck = requests.post(f"{API}/registrations/{reg['id']}/checkout")
+        assert ck.status_code == 200
+        body = ck.json()
+        assert body["mode"] == "disabled"
+        assert "not available" in body["reason"].lower()

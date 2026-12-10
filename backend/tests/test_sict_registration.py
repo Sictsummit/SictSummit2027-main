@@ -27,9 +27,9 @@ def _payload(category, accommodation, email=None, years=5):
         "designation": "Technologist",
         "category": category,
         "years_experience": years,
-        "area_of_interest": "Imaging",
+        "area_of_interest": ["Imaging"],
         "area_other": "",
-        "presentation_interest": "Not Interested",
+        "presentation_interest": "Not at present",
         "accommodation": accommodation,
         "city": "Vijayawada",
         "state": "Andhra Pradesh",
@@ -49,18 +49,24 @@ class TestEventConfig:
         assert "Student-Cardiovascular Technology" in cats
         student = cats["Student-Cardiovascular Technology"]
         assert student["requires_accommodation"] is True
-        # Only "Without Accommodation" remains for students (With removed per organizer request)
+        # Both options for students (organizer-confirmed): without Rs2,360 / with Rs9,440
         pricing = {p["accommodation"]: p for p in student["pricing"]}
         assert pricing["without_accommodation"]["total"] == 236000
         assert pricing["without_accommodation"]["enabled"] is True
-        assert "with_accommodation" not in pricing
-        assert len(student["pricing"]) == 1
+        assert pricing["with_accommodation"]["total"] == 944000
+        assert pricing["with_accommodation"]["enabled"] is True
+        assert len(student["pricing"]) == 2
 
     def test_disabled_categories(self):
         r = requests.get(f"{API}/event").json()
         cats = {c["name"]: c for c in r["categories"]}
         assert cats["International Delegate"]["checkout_enabled"] is False
         assert cats["Industry Partner"]["checkout_enabled"] is False
+        # new categories: selectable, payment opens once the organizer confirms prices
+        for name in ("Doctor", "Nurse", "Allied Healthcare Professionals", "Others"):
+            assert cats[name]["checkout_enabled"] is False
+            assert cats[name]["requires_accommodation"] is True
+            assert len(cats[name]["pricing"]) == 2
 
 
 # -- Registration + Checkout amount matrix ----
@@ -70,6 +76,7 @@ class TestEventConfig:
     ("Spouse", "with_accommodation", 944000),
     ("Spouse", "without_accommodation", 590000),
     ("Student-Cardiovascular Technology", "without_accommodation", 236000),
+    ("Student-Cardiovascular Technology", "with_accommodation", 944000),
 ])
 def test_checkout_amount(category, acc, expected_total):
     r = requests.post(f"{API}/registrations", json=_payload(category, acc))

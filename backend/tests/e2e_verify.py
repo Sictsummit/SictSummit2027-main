@@ -48,8 +48,9 @@ async def fetch_sb(reg_id):
 
 def payload(email, cat="Cardiovascular Technologist", acc="without_accommodation"):
     return {"full_name": "TEST Delegate", "hospital": "TEST Hospital", "designation": "Technologist",
-            "category": cat, "years_experience": 5, "area_of_interest": "Imaging",
-            "accommodation": acc, "city": "Vijayawada", "state": "AP", "country": "India",
+            "category": cat, "years_experience": 5, "area_of_interest": ["Imaging"],
+            "presentation_interest": "Not at present", "accommodation": acc,
+            "city": "Vijayawada", "state": "AP", "country": "India",
             "email": email, "mobile": "+919876543210"}
 
 

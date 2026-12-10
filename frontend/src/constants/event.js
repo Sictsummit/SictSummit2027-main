@@ -18,7 +18,11 @@ export const EVENT = {
     "Student-Cardiovascular Technology",
     "Industry Partner",
     "Spouse",
-    "International Delegate"
+    "International Delegate",
+    "Doctor",
+    "Nurse",
+    "Allied Healthcare Professionals",
+    "Others"
   ],
   areaOptions: [
     "Coronary Interventions",
@@ -55,6 +59,15 @@ export const COUNTRIES = [
 ];
 
 export const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
+
+// Case-presentation single-select options (stored as presentation_interest).
+// Legacy records may hold "Interested" / "Not Interested" from the earlier
+// yes/no popup — those are kept on the record but are no longer selectable.
+export const CASE_PRESENTATION_OPTIONS = [
+  "Willing to Present",
+  "Need more details",
+  "Not at present"
+];
 
 // Registration Inclusions & Exclusions — MUST stay identical to the backend
 // copies in /app/backend/emailer.py (rendered on the registration page and in

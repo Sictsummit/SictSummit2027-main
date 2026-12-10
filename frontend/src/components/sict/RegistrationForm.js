@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { motion } from "framer-motion";
-import { AlertTriangle, CheckCircle2, ChevronDown, Lock, MapPin, Mic, ShieldAlert, X, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ChevronDown, Lock, MapPin, ShieldAlert, X, XCircle } from "lucide-react";
 import { createCheckout, createRegistration, getEventConfig } from "@/lib/api";
-import { COUNTRIES, EVENT, REGISTRATION_EXCLUSIONS, REGISTRATION_INCLUSIONS, STATES } from "@/constants/event";
+import { CASE_PRESENTATION_OPTIONS, COUNTRIES, EVENT, REGISTRATION_EXCLUSIONS, REGISTRATION_INCLUSIONS, STATES } from "@/constants/event";
 
 const friendly = (e) => {
   const d = e?.response?.data?.detail;
@@ -27,10 +27,13 @@ const errCls = "mt-1.5 text-sm font-semibold text-crimson";
 
 const EMPTY = {
   full_name: "", hospital: "", designation: "", category: "", accommodation: null,
-  years_experience: "", area_of_interest: "", area_other: "", city: "", state: "", country: "", email: "", mobile: ""
+  years_experience: "", area_of_interest: [], area_other: "", presentation_interest: "", city: "", state: "", country: "", email: "", mobile: ""
 };
 
-const FALLBACK_DISABLED = ["Industry Partner", "International Delegate"];
+const FALLBACK_DISABLED = ["Industry Partner", "International Delegate", "Doctor", "Nurse", "Allied Healthcare Professionals", "Others"];
+
+const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+const asInterestList = (v) => (Array.isArray(v) ? v.filter(Boolean) : v ? [v] : []);
 
 export const RegistrationSection = ({ onRegister }) => (
   <section id="register" className="relative bg-white py-20 sm:py-24">
@@ -95,11 +98,15 @@ export const RegistrationModal = ({ open, onClose, onConfirmed, onProceed, prefi
   const [phase, setPhase] = useState("idle");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [presentationChoice, setPresentationChoice] = useState((prefill && prefill.presentation_interest) || "");
-  const [showPresentationStep, setShowPresentationStep] = useState(true);
   const [cfg, setCfg] = useState(null);
   const defaults = prefill
-    ? { ...prefill, ...(initialCategory ? { category: initialCategory } : {}), accommodation: null }
+    ? {
+        ...prefill,
+        area_of_interest: asInterestList(prefill.area_of_interest),
+        presentation_interest: CASE_PRESENTATION_OPTIONS.includes(prefill.presentation_interest) ? prefill.presentation_interest : "",
+        ...(initialCategory ? { category: initialCategory } : {}),
+        accommodation: null,
+      }
     : { ...EMPTY, category: initialCategory || "" };
   const { register, handleSubmit, watch, setValue, formState: { errors } } = useForm({ defaultValues: defaults, shouldUnregister: true });
 
@@ -116,6 +123,7 @@ export const RegistrationModal = ({ open, onClose, onConfirmed, onProceed, prefi
   const state = watch("state");
   const country = watch("country");
   const accommodation = watch("accommodation");
+  const interests = asInterestList(watch("area_of_interest"));
 
   const isStudent = category === "Student-Cardiovascular Technology";
   const catConfig = cfg?.categories?.find((c) => c.name === category);
@@ -150,9 +158,9 @@ export const RegistrationModal = ({ open, onClose, onConfirmed, onProceed, prefi
         designation: values.designation.trim(),
         category: values.category,
         years_experience: isStudent ? 0 : Number(values.years_experience),
-        area_of_interest: values.area_of_interest,
+        area_of_interest: asInterestList(values.area_of_interest),
         area_other: (values.area_other || "").trim(),
-        presentation_interest: presentationChoice,
+        presentation_interest: values.presentation_interest,
         accommodation: values.accommodation || null,
         city: values.city.trim(),
         state: values.state,
@@ -237,48 +245,6 @@ export const RegistrationModal = ({ open, onClose, onConfirmed, onProceed, prefi
           </div>
         )}
 
-        {showPresentationStep && (
-          <div data-testid="presentation-interest-modal" className="mt-6 rounded-2xl border border-[#E3EAF3] bg-mist/60 p-5">
-            <div className="flex items-start gap-3">
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-skyblue-deep/10 text-skyblue-deep">
-                <Mic className="h-4.5 w-4.5" />
-              </span>
-              <div>
-                <p className="text-sm font-extrabold text-navy-900">Are you interested in presenting at SICT Summit 2027?</p>
-                <p className="mt-1 text-xs leading-relaxed text-slate-500">Please choose one option to continue — this helps the scientific committee plan the sessions.</p>
-              </div>
-            </div>
-            <div className="mt-4 grid grid-cols-2 gap-3">
-              {[["yes", "Yes", "Interested"], ["no", "No", "Not Interested"]].map(([key, label, value]) => (
-                <button
-                  key={key}
-                  type="button"
-                  data-testid={`presentation-option-${key}`}
-                  aria-pressed={presentationChoice === value}
-                  onClick={() => setPresentationChoice(value)}
-                  className={`rounded-xl border px-4 py-3 text-sm font-extrabold transition ${presentationChoice === value ? "border-skyblue bg-skyblue/10 text-navy-900 shadow-[0_8px_20px_-10px_rgba(22,51,110,0.4)]" : "border-[#E3EAF3] bg-white text-slate-500 hover:border-skyblue/50"}`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-            <button
-              type="button"
-              data-testid="presentation-continue-button"
-              disabled={!presentationChoice}
-              onClick={() => {
-                if (!presentationChoice) return;
-                onSavePrefill({ ...prefill, presentation_interest: presentationChoice });
-                setShowPresentationStep(false);
-              }}
-              className="mt-4 w-full rounded-full bg-navy-900 py-3 text-sm font-extrabold text-white transition hover:bg-skyblue-deep disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              Continue to Registration
-            </button>
-          </div>
-        )}
-
-        {!showPresentationStep && (
         <form
           data-testid="registration-form"
           onSubmit={handleSubmit(submit)}
@@ -322,79 +288,85 @@ export const RegistrationModal = ({ open, onClose, onConfirmed, onProceed, prefi
           </Field>
 
           {category && requiresAcc && (
-            <Field label="Accommodation" error={errors.accommodation}>
-              <div role="radiogroup" aria-label="Accommodation" className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                {(catConfig?.pricing?.length
-                  ? catConfig.pricing.filter((p) => p.accommodation).map((p) => ({ id: p.accommodation, label: p.label }))
-                  : [
-                      { id: "with_accommodation", label: "With Accommodation" },
-                      { id: "without_accommodation", label: "Without Accommodation" }
-                    ]
-                ).map(({ id, label }) => (
-                  <label
-                    key={id}
-                    className={`flex min-h-[48px] cursor-pointer items-center gap-2.5 rounded-xl border px-4 py-3 text-sm font-bold transition ${
-                      accommodation === id
-                        ? "border-skyblue bg-skyblue/10 text-skyblue-deep"
-                        : "border-[#E3EAF3] bg-mist/60 text-slate-600 hover:border-slate-300"
-                    }`}
-                  >
-                    <input data-testid={`accommodation-option-${id}`} type="radio" value={id} className="h-4 w-4 accent-[#DA1F33]" {...register("accommodation", { validate: (v) => (requiresAcc ? (v ? true : "Choose an accommodation option") : true) })} />
-                    {label}
-                  </label>
-                ))}
-              </div>
-            </Field>
-          )}
-
-          {isStudent ? (
-            <Field label="Area of Interest" error={errors.area_of_interest}>
-              <SelectWrap
-                testid="registration-input-area"
-                value={watch("area_of_interest")}
-                {...register("area_of_interest", { required: "Please select an area of interest" })}
-              >
-                <option value="">Select an area of interest</option>
-                {EVENT.areaOptions.map((a) => (
-                  <option key={a} value={a}>{a}</option>
-                ))}
-              </SelectWrap>
-            </Field>
-          ) : (
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="Years of Experience" error={errors.years_experience}>
-                <input
-                  type="number"
-                  min="0"
-                  step="1"
-                  inputMode="numeric"
-                  data-testid="registration-input-experience"
-                  className={inputCls}
-                  placeholder="e.g. 0"
-                  {...register("years_experience", {
-                    required: "Years of experience is required",
-                    validate: (v) =>
-                      (v !== "" && Number.isInteger(Number(v)) && Number(v) >= 0 && Number(v) <= 70) ||
-                      "Enter a whole number between 0 and 70"
-                  })}
-                />
-              </Field>
-              <Field label="Area of Interest" error={errors.area_of_interest}>
-                <SelectWrap
-                  testid="registration-input-area"
-                  value={watch("area_of_interest")}
-                  {...register("area_of_interest", { required: "Please select an area of interest" })}
-                >
-                  <option value="">Select an area of interest</option>
-                  {EVENT.areaOptions.map((a) => (
-                    <option key={a} value={a}>{a}</option>
+            <>
+              <Field label="Accommodation" error={errors.accommodation}>
+                <div role="radiogroup" aria-label="Accommodation" className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {(catConfig?.pricing?.length
+                    ? catConfig.pricing.filter((p) => p.accommodation).map((p) => ({ id: p.accommodation, label: p.label }))
+                    : [
+                        { id: "with_accommodation", label: "With Accommodation" },
+                        { id: "without_accommodation", label: "Without Accommodation" }
+                      ]
+                  ).map(({ id, label }) => (
+                    <label
+                      key={id}
+                      className={`flex min-h-[48px] cursor-pointer items-center gap-2.5 rounded-xl border px-4 py-3 text-sm font-bold transition ${
+                        accommodation === id
+                          ? "border-skyblue bg-skyblue/10 text-skyblue-deep"
+                          : "border-[#E3EAF3] bg-mist/60 text-slate-600 hover:border-slate-300"
+                      }`}
+                    >
+                      <input data-testid={`accommodation-option-${id}`} type="radio" value={id} className="h-4 w-4 accent-[#DA1F33]" {...register("accommodation", { validate: (v) => (requiresAcc ? (v ? true : "Choose an accommodation option") : true) })} />
+                      {label}
+                    </label>
                   ))}
-                </SelectWrap>
+                </div>
               </Field>
-            </div>
+              {accommodation === "with_accommodation" && (
+                <p data-testid="accommodation-note" role="note" className="rounded-xl border border-skyblue/25 bg-skyblue/5 p-4 text-sm leading-relaxed text-slate-600">
+                  Hotel check-in is at 2:00 PM and check-out is at 12:00 PM (noon). For early check-out, please contact the event administrators.
+                </p>
+              )}
+            </>
           )}
 
-          {watch("area_of_interest") === "Others" && (
+          {!isStudent && (
+            <Field label="Years of Experience" error={errors.years_experience}>
+              <input
+                type="number"
+                min="0"
+                step="1"
+                inputMode="numeric"
+                data-testid="registration-input-experience"
+                className={inputCls}
+                placeholder="e.g. 0"
+                {...register("years_experience", {
+                  required: "Years of experience is required",
+                  validate: (v) =>
+                    (v !== "" && Number.isInteger(Number(v)) && Number(v) >= 0 && Number(v) <= 70) ||
+                    "Enter a whole number between 0 and 70"
+                })}
+              />
+            </Field>
+          )}
+
+          <Field label="Area of Interest" error={errors.area_of_interest}>
+            <div role="group" aria-label="Area of Interest" data-testid="registration-area-group" className="grid gap-2 sm:grid-cols-2">
+              {EVENT.areaOptions.map((a) => (
+                <label
+                  key={a}
+                  className={`flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-xl border px-4 py-2.5 text-sm font-bold transition ${
+                    interests.includes(a)
+                      ? "border-skyblue bg-skyblue/10 text-skyblue-deep"
+                      : "border-[#E3EAF3] bg-mist/60 text-slate-600 hover:border-slate-300"
+                  }`}
+                >
+                  <input
+                    data-testid={`registration-area-checkbox-${slug(a)}`}
+                    type="checkbox"
+                    value={a}
+                    className="h-4 w-4 accent-[#DA1F33]"
+                    {...register("area_of_interest", {
+                      validate: (v) => (asInterestList(v).length > 0) || "Select at least one area of interest"
+                    })}
+                  />
+                  {a}
+                </label>
+              ))}
+            </div>
+          </Field>
+
+          {interests.includes("Others") && (
             <Field label="Please Specify Your Area of Specialization" error={errors.area_other}>
               <input
                 data-testid="registration-input-area-other"
@@ -407,6 +379,19 @@ export const RegistrationModal = ({ open, onClose, onConfirmed, onProceed, prefi
               />
             </Field>
           )}
+
+          <Field label="Would you like to present a case at SICT Summit 2027?" error={errors.presentation_interest}>
+            <SelectWrap
+              testid="registration-input-case-presentation"
+              value={watch("presentation_interest")}
+              {...register("presentation_interest", { required: "Please choose an option" })}
+            >
+              <option value="">Select an option</option>
+              {CASE_PRESENTATION_OPTIONS.map((o) => (
+                <option key={o} value={o}>{o}</option>
+              ))}
+            </SelectWrap>
+          </Field>
 
           <div className="grid gap-4 sm:grid-cols-3">
             <Field label="City" error={errors.city}>
@@ -518,7 +503,6 @@ export const RegistrationModal = ({ open, onClose, onConfirmed, onProceed, prefi
             {payModeLabel(cfg)}
           </p>
         </form>
-        )}
       </motion.div>
     </div>
   );
