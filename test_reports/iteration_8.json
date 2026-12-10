@@ -1,0 +1,39 @@
+{
+  "summary": "Verified the 3 deltas requested in this round: (1) Official Summit Email surfaces — footer-official-email is visible on both viewports with href='mailto:sictsummit@gmail.com' and label 'Official Summit Email: sictsummit@gmail.com'; contact-official-email card at the top of #contact has href='mailto:sictsummit@gmail.com' + 'Official Summit Email' label; the 4 existing contact cards remain. (2) International Delegate USD checkout — GET /api/event publishes International Delegate with checkout_enabled=true, pricing with_accommodation total=23600 currency=USD and without_accommodation total=17700 USD; POST /registrations (Texas/United States) + /checkout returns mode='razorpay', currency='USD', amount=23600, real order_id starting 'order_'; cross-checked on Razorpay's own API (GET /v1/orders/{id} with Basic auth from backend env) → amount=23600 currency=USD; /verify with correctly signed payload → status='confirmed', fee_amount=23600; without_accommodation path returns 17700; public-origin (https://www.sictians.com) returns mode='disabled' with 'Online payments will open soon.' Frontend: Pay Now button reads 'Pay Now USD 236', /payment page shows USD 200 subtotal + IGST 18% USD 36 + Amount payable USD 236, Proceed to Pay button reads 'Proceed to Pay USD 236'. (3) Scroll lock — opening the modal sets documentElement.style.overflow='hidden' AND body.style.overflow='hidden'; wheel over the modal does NOT move window.scrollY (pre=400 post=400); registration-form-scroll-area has scrollHeight=1995 > clientHeight=719 (scrollable internally); close button stays visible after scrolling to the bottom of the internal area; after close, both overflow styles clear AND window.scrollY restores to the captured pre-open value (400). Other checks: desktop (1440x900) and mobile (390x844) both show 0px horizontal overflow; INR regression (CVT without-accom) still works end-to-end with payment page showing ₹5,900 (SICT27-3RJAY6 confirmed). Known-caveat respected: Razorpay hosted modal's dismissal confirm lives in a nested frame — not asserted.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "verify_payment (order.fetch under parallel xdist)", "issue": "3/84 flaky under -n 2 loadscope — test_failed_then_success_retry, test_successful_verify_confirms_registration, test_failed_signature_rejected_no_emails occasionally return 400 'We couldn't verify the payment with the gateway' because rc.order.fetch() races/rate-limits against Razorpay's test API. All 3 pass cleanly on serial retry (-o addopts=''). Same class of flake flagged in iter_7 — consider a small retry/backoff around rc.order.fetch() inside verify_payment to harden it for production bursts."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Registration form — International Delegate", "issues": ["State dropdown only contains Indian states (plus 'Other'); an International Delegate cannot pick 'Texas' directly and has to use 'Other'. Working but a mild UX rough edge — consider swapping to a free-text state when country!='India'."]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_new_features.py",
+    "/app/test_reports/pytest/iter8_usd.xml",
+    "/app/test_reports/pytest/iter8_full.xml"
+  ],
+  "action_items": [
+    "Optional hardening: wrap rc.order.fetch() in verify_payment (server.py ~line 611) with a short retry/backoff to absorb the Razorpay test-API blips seen under parallel load.",
+    "Optional UX: make 'State' a free-text input when country is non-India so international delegates can enter their state/region."
+  ],
+  "critical_code_review_comments": [
+    "server.py (~701 lines) is still past the 700-line threshold — extracting Razorpay helpers (razorpay_client, verify_payment, FEE_RULES/pricing) into modules remains the top refactor ask flagged in iter_6/7.",
+    "server.py still uses deprecated @app.on_event('startup'/'shutdown') (DeprecationWarning lines 690/695) — migrate to FastAPI lifespan handler.",
+    "The order.fetch flake inside verify_payment is best-effort but currently surfaces as an opaque 400 to the client — add structured logging around rc.order.fetch exceptions so operational issues are distinguishable from legitimate 'amount mismatch' or signature failures.",
+    "RegistrationForm.js (560 lines) and Details.js both still growing — extracting state/country selects + submit/validation into hooks would keep the modal maintainable."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "100% (serial), 96.4% (xdist parallel, 3 flakes retried green)", "frontend": "100%"},
+  "test_credentials": "none required; /app/memory/test_credentials.md unchanged/empty — correct for this public-form app. Razorpay TEST keys read from backend process env via tests/payments.py — never printed.",
+  "seed_data_creation": "~15 new TEST_-prefixed registrations (TEST_fe_usd_*@example.com, TEST_inr_*@example.com, TEST_<uuid>@example.com) created via POST /api/registrations exercising USD + INR checkout/verify paths; harmless preview rows (no DELETE endpoint exposed). Razorpay side: ~10 real TEST orders in USD (23600/17700) and INR (590000/944000) in the organizer's test-mode dashboard.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "USD flow is live for International Delegate in the preview (mode='razorpay', amount=23600/17700). Public-origin gate blocks USD too (same 'Online payments will open soon.' message). STATES in /app/frontend/src/constants/event.js is India-only + 'Other' — for a USD flow in Playwright, pick state=value 'Other' and country=label 'United States'. On the payment page the testid is 'payment-amount-total' and the proceed button 'payment-proceed-button' reads 'Proceed to Pay USD 236'/'Proceed to Pay ₹5,900'. Playwright's page.wait_for_url('**/payment**') occasionally times out despite the app having navigated to /payment (route uses react-router + state); prefer polling for a testid like 'payment-amount-total' instead of waiting on the URL. Razorpay hosted modal still doesn't close via headless keyboard — dismissal state is only observable via Mongo. Ignore the 3 xdist flakes around rc.order.fetch — they always pass serially.",
+  "rca of the issue": "N/A — all review items green. The xdist flake root cause (reported in iter_7 and reproduced in iter_8) is rc.order.fetch() inside POST /registrations/{id}/verify racing against Razorpay's test-mode API when two workers hit it near-simultaneously; the exception bubbles up as the generic 400 'We couldn't verify the payment with the gateway. Please retry in a moment.' A short retry/backoff on order.fetch (or caching the order amount/currency at /checkout time and comparing against reg.fee_amount directly) would eliminate it."
+}

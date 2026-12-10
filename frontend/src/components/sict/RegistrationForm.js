@@ -420,17 +420,26 @@ export const RegistrationModal = ({ open, onClose, onConfirmed, onProceed, prefi
               <input data-testid="registration-input-city" className={inputCls} placeholder="City" {...register("city", { required: "City is required" })} />
             </Field>
             <Field label="State" error={errors.state}>
-              <SelectWrap
-                testid="registration-input-state"
-                value={state}
-                {...register("state", { required: "Please select a state" })}
-              >
-                <option value="">Select a state</option>
-                {STATES.map((s) => (
-                  <option key={s} value={s}>{s}</option>
-                ))}
-                <option value="Other">Other</option>
-              </SelectWrap>
+              {country === 'India' ? (
+                <SelectWrap
+                  testid="registration-input-state"
+                  value={state}
+                  {...register("state", { required: "Please select a state" })}
+                >
+                  <option value="">Select a state</option>
+                  {STATES.map((s) => (
+                    <option key={s} value={s}>{s}</option>
+                  ))}
+                  <option value="Other">Other</option>
+                </SelectWrap>
+              ) : (
+                <input
+                  data-testid="registration-input-state-text"
+                  className={inputCls}
+                  placeholder="State / Province"
+                  {...register("state", { required: "State / province is required", minLength: { value: 2, message: "Enter your state or province" } })}
+                />
+              )}
             </Field>
             <Field label="Country" error={errors.country}>
               <SelectWrap

@@ -608,7 +608,19 @@ async def verify_payment(reg_id: str, body: VerifyBody, tasks: BackgroundTasks, 
 
     rc = razorpay_client()
     try:
-        order = rc.order.fetch(body.razorpay_order_id)
+        order = None
+        # transient gateway hiccups (rate limits, momentary 5xx) must not fail a
+        # legitimate payment — retry the fetch with a short backoff first
+        for attempt in range(3):
+            try:
+                order = rc.order.fetch(body.razorpay_order_id)
+                break
+            except HTTPException:
+                raise
+            except Exception:
+                if attempt == 2:
+                    raise
+                await asyncio.sleep(0.8 * (attempt + 1))
         if order.get("amount") != reg.fee_amount or order.get("currency") != reg.currency:
             raise HTTPException(status_code=400, detail="Payment amount verification failed. Please contact the organizing committee.")
     except HTTPException:
