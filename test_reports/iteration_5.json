@@ -1,0 +1,24 @@
+{
+  "summary": "Independent regression of 5 SICT Summit 2027 form/checkout enhancements (multi-interest checkboxes, presentation_interest dropdown, 4 new disabled categories, Student-CVT dual accommodation, hotel note). Backend pytest suite 48/48 PASS covering multi-interest list/validator/legacy coercion, presentation validator (willing/need more details/not at present), new categories (Doctor/Nurse/Allied/Others) checkout disabled, Student-CVT pricing both options (236000 / 944000), Supabase mirror for list + JSON + presentation_interest, duplicate handling unchanged, email HTML. Frontend browser flow on 1440x900 + 390x844: Register Now opens form directly (no old Yes/No popup), 7 checkboxes render + Others toggles specify, case-presentation select present with 3 options, Student-CVT shows both accommodation radios with Pay Now labels ₹2,360 / ₹9,440, 'Hotel check-in is at 2:00 PM...' note shows only for With Accommodation, Doctor shows category-disabled-note and label reverts to 'Pay Now', full submit lands on /payment with Subtotal + GST (18%) + Amount payable rows and correct test-mode banner. No horizontal overflow on desktop or mobile.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": [
+    "/app/backend/tests/test_new_features.py",
+    "/app/backend/tests/test_sict_registration.py",
+    "/app/backend/tests/test_supabase_email_integration.py",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "server.py uses deprecated @app.on_event('startup'/'shutdown') — migrate to lifespan handlers (non-blocking, pending-deprecation warnings during tests).",
+    "RegistrationForm.js is approaching 500 lines and mixes modal, field helpers, submit logic, and presentation options — consider splitting Field/SelectWrap and the submit effect into separate hooks/components for maintainability."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "test_credentials": "none required",
+  "seed_data_creation": "Created TEST_ prefixed registration via /api/registrations (Student-CVT without accommodation, email TEST_regress*@example.com). Not deleted — no delete endpoint exposed; harmless preview-mode test records.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "All 48 pytest cases + full browser E2E (desktop 1440x900 and mobile 390x844) pass. Testids used: registration-input-fullname/hospital/designation/category/experience/area-other/city/email/phone, registration-area-checkbox-<slug>, registration-input-case-presentation, accommodation-option-with_accommodation/without_accommodation, accommodation-note, category-disabled-note, registration-submit-button, payment-summary-category. Note: experience field is hidden for Student-* categories; state/country are select elements (use select_option). Supabase mirror and email HTML verified by test_supabase_email_integration.py and test_new_features.py.",
+  "rca of the issue": "N/A — no defects found."
+}
