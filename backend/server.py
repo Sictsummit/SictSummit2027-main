@@ -40,26 +40,18 @@ GST_RATE = float(os.environ.get('GST_RATE', '18'))
 # Categories that do NOT get the accommodation choice
 ACCOMMODATION_EXEMPT = []
 
-def _unpriced_options() -> list:
-    """Selectable category + accommodation combinations whose price the
-    organizer has not confirmed yet — checkout stays disabled."""
+def _standard_pricing() -> list:
+    """Organizer-confirmed standard pricing: With ₹8,000 + 18% GST = ₹9,440 ·
+    Without ₹5,000 + 18% GST = ₹5,900."""
     return [
-        {"id": "with_accommodation", "label": "With Accommodation", "amount": None, "currency": None, "enabled": False,
-         "reason": "Online payment is not available for this selection yet."},
-        {"id": "without_accommodation", "label": "Without Accommodation", "amount": None, "currency": None, "enabled": False,
-         "reason": "Online payment is not available for this selection yet."},
+        {"id": "with_accommodation", "label": "With Accommodation", "amount": 800000, "currency": INR, "enabled": True},
+        {"id": "without_accommodation", "label": "Without Accommodation", "amount": 500000, "currency": INR, "enabled": True},
     ]
 
 
 FEE_RULES = {
-    "Cardiovascular Technologist": [
-        {"id": "with_accommodation", "label": "With Accommodation", "amount": 800000, "currency": INR, "enabled": True},
-        {"id": "without_accommodation", "label": "Without Accommodation", "amount": 500000, "currency": INR, "enabled": True},
-    ],
-    "Spouse": [
-        {"id": "with_accommodation", "label": "With Accommodation", "amount": 800000, "currency": INR, "enabled": True},
-        {"id": "without_accommodation", "label": "Without Accommodation", "amount": 500000, "currency": INR, "enabled": True},
-    ],
+    "Cardiovascular Technologist": _standard_pricing(),
+    "Spouse": _standard_pricing(),
     # Student: both options (organizer-confirmed) —
     # Without ₹2,000 + 18% GST = ₹2,360 · With ₹8,000 + 18% GST = ₹9,440
     "Student-Cardiovascular Technology": [
@@ -78,12 +70,12 @@ FEE_RULES = {
         {"id": "without_accommodation", "label": "Without Accommodation", "amount": None, "currency": None, "enabled": False,
          "reason": "Online payment is not available for this selection yet."},
     ],
-    # New categories: selectable now — payment opens per category + accommodation
-    # combination once the organizer confirms its price
-    "Doctor": _unpriced_options(),
-    "Nurse": _unpriced_options(),
-    "Allied Healthcare Professionals": _unpriced_options(),
-    "Others": _unpriced_options(),
+    # New categories (2026-12): same confirmed pricing as CVT/Spouse —
+    # With ₹8,000 + 18% GST = ₹9,440 · Without ₹5,000 + 18% GST = ₹5,900
+    "Doctor": _standard_pricing(),
+    "Nurse": _standard_pricing(),
+    "Allied Healthcare Professionals": _standard_pricing(),
+    "Others": _standard_pricing(),
 }
 
 AREA_OPTIONS = [

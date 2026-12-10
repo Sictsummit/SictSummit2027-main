@@ -62,11 +62,13 @@ class TestEventConfig:
         cats = {c["name"]: c for c in r["categories"]}
         assert cats["International Delegate"]["checkout_enabled"] is False
         assert cats["Industry Partner"]["checkout_enabled"] is False
-        # new categories: selectable, payment opens once the organizer confirms prices
+        # new categories (Doctor/Nurse/Allied/Others) use the confirmed standard pricing
         for name in ("Doctor", "Nurse", "Allied Healthcare Professionals", "Others"):
-            assert cats[name]["checkout_enabled"] is False
+            assert cats[name]["checkout_enabled"] is True
             assert cats[name]["requires_accommodation"] is True
-            assert len(cats[name]["pricing"]) == 2
+            pricing = {p["accommodation"]: p for p in cats[name]["pricing"]}
+            assert pricing["with_accommodation"]["total"] == 944000
+            assert pricing["without_accommodation"]["total"] == 590000
 
 
 # -- Registration + Checkout amount matrix ----

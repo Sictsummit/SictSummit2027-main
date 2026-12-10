@@ -30,7 +30,7 @@ const EMPTY = {
   years_experience: "", area_of_interest: [], area_other: "", presentation_interest: "", city: "", state: "", country: "", email: "", mobile: ""
 };
 
-const FALLBACK_DISABLED = ["Industry Partner", "International Delegate", "Doctor", "Nurse", "Allied Healthcare Professionals", "Others"];
+const FALLBACK_DISABLED = ["Industry Partner", "International Delegate"];
 
 const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-");
 const asInterestList = (v) => (Array.isArray(v) ? v.filter(Boolean) : v ? [v] : []);

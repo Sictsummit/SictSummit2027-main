@@ -369,17 +369,28 @@ class TestStudentWithAccommodation:
         assert pay["fee_amount"] == 944000
 
 
-# ---- New categories: selectable, checkout disabled until prices confirmed ----
+# ---- New categories: confirmed standard pricing (With 9,440 / Without 5,900) ----
 class TestNewCategories:
-    @pytest.mark.parametrize("name", ["Doctor", "Nurse", "Allied Healthcare Professionals", "Others"])
-    def test_registration_accepted_checkout_blocked(self, name):
-        p = _payload(category=name, accommodation="without_accommodation")
+    @pytest.mark.parametrize("name,acc,expected", [
+        ("Doctor", "with_accommodation", 944000),
+        ("Doctor", "without_accommodation", 590000),
+        ("Nurse", "with_accommodation", 944000),
+        ("Nurse", "without_accommodation", 590000),
+        ("Allied Healthcare Professionals", "with_accommodation", 944000),
+        ("Allied Healthcare Professionals", "without_accommodation", 590000),
+        ("Others", "with_accommodation", 944000),
+        ("Others", "without_accommodation", 590000),
+    ])
+    def test_registration_and_checkout_amount(self, name, acc, expected):
+        p = _payload(category=name, accommodation=acc)
         r = requests.post(f"{API}/registrations", json=p)
         assert r.status_code == 200, r.text
         reg = r.json()
         assert reg["category"] == name
+        assert reg["accommodation"] == acc
         ck = requests.post(f"{API}/registrations/{reg['id']}/checkout")
         assert ck.status_code == 200
         body = ck.json()
-        assert body["mode"] == "disabled"
-        assert "not available" in body["reason"].lower()
+        assert body["mode"] == "test"
+        assert body["amount"] == expected
+        assert body["currency"] == "INR"
