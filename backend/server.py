@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from dotenv import load_dotenv
-from fastapi import BackgroundTasks, FastAPI, APIRouter, HTTPException
+from fastapi import BackgroundTasks, FastAPI, APIRouter, HTTPException, Request
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, ValidationInfo
@@ -395,8 +395,21 @@ async def root():
     return {"message": "SICT National Summit 2027 registration API"}
 
 
+PUBLIC_BLOCK_NOTICE = "Online payments will open soon."
+# Origins (production site) where payment-order creation stays blocked until
+# live checkout is enabled — set PUBLIC_PAYMENTS_BLOCKED_ORIGINS on the backend.
+PUBLIC_PAYMENT_BLOCKED_ORIGINS = {
+    o.strip().rstrip('/') for o in os.environ.get('PUBLIC_PAYMENTS_BLOCKED_ORIGINS', '').split(',') if o.strip()
+}
+
+
+def public_payments_blocked(request: Request) -> bool:
+    origin = (request.headers.get('origin') or '').rstrip('/')
+    return origin in PUBLIC_PAYMENT_BLOCKED_ORIGINS
+
+
 @api_router.get("/event")
-async def event_config():
+async def event_config(request: Request):
     categories = []
     for name in FEE_RULES:
         status = category_status(name)
@@ -415,6 +428,7 @@ async def event_config():
         "venue": "Fortune Murali Park, Vijayawada",
         "currency": INR,
         "payment_mode": payment_mode(),
+        "payments_public_blocked": public_payments_blocked(request),
         "categories": categories,
         "area_options": AREA_OPTIONS,
     }
@@ -512,11 +526,15 @@ async def read_registration(reg_id: str):
 
 
 @api_router.post("/registrations/{reg_id}/checkout")
-async def create_checkout(reg_id: str, tasks: BackgroundTasks):
+async def create_checkout(reg_id: str, tasks: BackgroundTasks, request: Request):
     reg = await get_reg(reg_id)
     tasks.add_task(post_registration_tasks, reg_id, False)
     if reg.status == "confirmed":
         return {"mode": "already", "reg": reg}
+
+    # public site: order creation stays blocked until live checkout is enabled
+    if public_payments_blocked(request):
+        return {"mode": "disabled", "reason": PUBLIC_BLOCK_NOTICE, "reg": reg}
 
     rule = rule_for(reg.category, reg.accommodation) or options_for(reg.category or '')
     if not rule:
@@ -561,7 +579,10 @@ async def create_checkout(reg_id: str, tasks: BackgroundTasks):
 
 
 @api_router.post("/registrations/{reg_id}/verify", response_model=Registration)
-async def verify_payment(reg_id: str, body: VerifyBody, tasks: BackgroundTasks):
+async def verify_payment(reg_id: str, body: VerifyBody, tasks: BackgroundTasks, request: Request):
+    # public site: payment verification stays blocked until live checkout is enabled
+    if public_payments_blocked(request):
+        raise HTTPException(status_code=403, detail=PUBLIC_BLOCK_NOTICE)
     reg = await get_reg(reg_id)
     tasks.add_task(post_registration_tasks, reg_id, True)
     if reg.status == "confirmed":
@@ -601,7 +622,10 @@ async def verify_payment(reg_id: str, body: VerifyBody, tasks: BackgroundTasks):
 
 
 @api_router.post("/registrations/{reg_id}/test-pay", response_model=Registration)
-async def test_pay(reg_id: str, body: TestPayBody, tasks: BackgroundTasks):
+async def test_pay(reg_id: str, body: TestPayBody, tasks: BackgroundTasks, request: Request):
+    # public site: payment simulation stays blocked until live checkout is enabled
+    if public_payments_blocked(request):
+        raise HTTPException(status_code=403, detail=PUBLIC_BLOCK_NOTICE)
     if payment_mode() != 'test':
         raise HTTPException(status_code=400, detail="Test payments are disabled once Razorpay keys are configured")
     reg = await get_reg(reg_id)

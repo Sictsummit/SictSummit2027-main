@@ -2,6 +2,7 @@ import { Component } from "react";
 import "@/App.css";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 import Home from "@/pages/Home";
+import LegalPage from "@/components/sict/LegalPage";
 
 class ErrorBoundary extends Component {
   constructor(props) {
@@ -35,6 +36,9 @@ export default function App() {
       <BrowserRouter>
         <Routes>
           <Route path="/" element={<Home />} />
+          <Route path="/terms" element={<LegalPage kind="terms" />} />
+          <Route path="/privacy" element={<LegalPage kind="privacy" />} />
+          <Route path="/cancellation-refund" element={<LegalPage kind="refund" />} />
         </Routes>
       </BrowserRouter>
     </ErrorBoundary>

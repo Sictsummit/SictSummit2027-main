@@ -166,7 +166,7 @@ export const Details = ({ onRegister }) => (
           </p>
         </motion.div>
 
-        <div className="grid gap-4 sm:grid-cols-2 lg:col-span-3">
+        <div id="contact" className="grid gap-4 sm:grid-cols-2 lg:col-span-3">
           {EVENT.contacts.map((c, i) => (
             <motion.div
               key={c.tel}

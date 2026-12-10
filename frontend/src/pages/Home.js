@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { useLenis } from "@/hooks/useLenis";
 import { Navbar } from "@/components/sict/Navbar";
 import { Hero } from "@/components/sict/Hero";
@@ -62,6 +63,11 @@ export default function Home() {
             </div>
             <p className="text-xs text-slate-400">{EVENT.dates} · {EVENT.venue}</p>
             <p className="text-xs text-slate-400">{EVENT.venueAddress}</p>
+            <div className="mt-2 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs font-semibold text-slate-500">
+              <Link to="/terms" data-testid="footer-terms-link" className="transition hover:text-skyblue-deep">Terms &amp; Conditions</Link>
+              <Link to="/privacy" data-testid="footer-privacy-link" className="transition hover:text-skyblue-deep">Privacy Policy</Link>
+              <Link to="/cancellation-refund" data-testid="footer-refund-link" className="transition hover:text-skyblue-deep">Cancellation &amp; Refund Policy</Link>
+            </div>
           </div>
         </footer>
         <SwooshBottom />

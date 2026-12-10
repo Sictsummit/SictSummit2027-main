@@ -136,7 +136,8 @@ export const RegistrationModal = ({ open, onClose, onConfirmed, onProceed, prefi
   const combo = category
     ? catConfig?.pricing?.find((p) => (p.accommodation || null) === (requiresAcc ? (accommodation || null) : null))
     : null;
-  const checkoutUnavailable = category
+  const paymentsBlocked = cfg?.payments_public_blocked === true;
+  const checkoutUnavailable = category && !paymentsBlocked
     ? combo
       ? !combo.enabled
       : catConfig
@@ -488,16 +489,26 @@ export const RegistrationModal = ({ open, onClose, onConfirmed, onProceed, prefi
             </div>
           </div>
 
-          <button
-            type="submit"
-            data-testid="registration-submit-button"
-            disabled={busy || checkoutUnavailable}
-            className="mt-2 w-full rounded-full bg-crimson py-4 text-base font-extrabold text-white shadow-[0_16px_40px_-12px_rgba(218,31,51,0.6)] transition-transform duration-200 hover:scale-[1.02] hover:bg-crimson-bright active:scale-95 disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            {busy && "Creating your registration…"}
-            {!busy && comboTotal && `Pay Now ${comboTotal}`}
-            {!busy && !comboTotal && "Pay Now"}
-          </button>
+          {paymentsBlocked ? (
+            <div
+              data-testid="payments-opening-soon-note"
+              role="note"
+              className="flex w-full items-center justify-center gap-2 rounded-full border border-amber-300 bg-amber-50 py-4 text-center text-base font-extrabold text-amber-700"
+            >
+              <ShieldAlert className="h-4 w-4" /> Online payments will open soon
+            </div>
+          ) : (
+            <button
+              type="submit"
+              data-testid="registration-submit-button"
+              disabled={busy || checkoutUnavailable}
+              className="mt-2 w-full rounded-full bg-crimson py-4 text-base font-extrabold text-white shadow-[0_16px_40px_-12px_rgba(218,31,51,0.6)] transition-transform duration-200 hover:scale-[1.02] hover:bg-crimson-bright active:scale-95 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {busy && "Creating your registration…"}
+              {!busy && comboTotal && `Pay Now ${comboTotal}`}
+              {!busy && !comboTotal && "Pay Now"}
+            </button>
+          )}
 
           <p className="flex items-center justify-center gap-2 text-center text-xs text-slate-500">
             {payModeLabel(cfg)}
