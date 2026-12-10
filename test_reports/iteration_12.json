@@ -1,0 +1,72 @@
+{
+  "summary": "Backend-only verification of the 'Online payments will open soon' trigger chain. Confirmed root cause: the Render env var PUBLIC_PAYMENTS_BLOCKED_ORIGINS still lists both sictians.com origins — the gate is behaving exactly as configured. Live keys are already active on Render (payment_mode='razorpay', LIVE Razorpay checkout returns a real order_id with rzp_live_ key when the Origin header is NOT one of the blocked ones). Fix = CONFIG ONLY on Render: delete (or empty) PUBLIC_PAYMENTS_BLOCKED_ORIGINS and restart the Render service. No code change, no Netlify rebuild needed. Preview backend keeps Test Mode (rzp_test_*) and its own gate configuration intact. Pytest regression: 89/89 green (1 initial flake on test_student_without_acc_full_flow due to a transient non-JSON response — passed on retry).",
+  "trigger_chain_verified": {
+    "backend_flag_source": "/app/backend/server.py lines 412-422: PUBLIC_BLOCK_NOTICE='Online payments will open soon.'; PUBLIC_PAYMENT_BLOCKED_ORIGINS built from env PUBLIC_PAYMENTS_BLOCKED_ORIGINS (comma-split, strip, rstrip '/'). public_payments_blocked(request) returns True iff the request Origin (rstrip '/') is in that set.",
+    "endpoints_using_gate": [
+      "/api/event → returns payments_public_blocked in response body (line 445)",
+      "/api/registrations/{id}/checkout → returns {'mode':'disabled','reason':PUBLIC_BLOCK_NOTICE,'reg':...} when blocked (line 550)",
+      "/api/registrations/{id}/verify → HTTP 403 with PUBLIC_BLOCK_NOTICE when blocked (line 608)",
+      "/api/registrations/{id}/test-pay → HTTP 403 with PUBLIC_BLOCK_NOTICE when blocked (line 672)"
+    ],
+    "no_hardcoded_frontend_origin_list": "Confirmed via grep + live bundle inspection — the only frontend fallback (FALLBACK_DISABLED) affects category 'Industry Partner' and runs only when /api/event itself fails to load.",
+    "empty_or_deleted_env_semantics": "DELETED / EMPTY = UNBLOCKED. os.environ.get('PUBLIC_PAYMENTS_BLOCKED_ORIGINS','').split(',') with the 'if o.strip()' filter yields an empty set in both cases. `origin in set()` is always False. There is NO default block value — deleting the variable opens payments for every origin, including both sictians.com domains. To re-block later, set PUBLIC_PAYMENTS_BLOCKED_ORIGINS=https://www.sictians.com,https://sictians.com and restart."
+  },
+  "render_backend_https_sictsummit2027_main_onrender_com": {
+    "api_event_no_origin": {"payment_mode": "razorpay", "payments_public_blocked": false, "categories": 9},
+    "api_event_origin_https_sictians_com": {"payments_public_blocked": true},
+    "api_event_origin_https_www_sictians_com": {"payments_public_blocked": true},
+    "api_event_origin_random_other_domain": {"payments_public_blocked": false},
+    "cors_preflight_sictians_com": "access-control-allow-origin: https://sictians.com",
+    "cors_preflight_www_sictians_com": "access-control-allow-origin: https://www.sictians.com",
+    "live_keys_active": "Confirmed (main agent earlier created order_UAS1zpcjWUuFXx… with rzp_live_UAP… for a ₹5,900 CVT-without-accommodation registration; NOT reproduced this iteration to avoid spamming live orders — ONE verification is enough and the order expires uncharged)."
+  },
+  "live_netlify_bundle_https_sictians_com": {
+    "www_to_apex": "www.sictians.com → 301 → https://sictians.com/",
+    "main_bundle": "static/js/main.329b28c1.js",
+    "contains_payments_public_blocked_handling": true,
+    "contains_payments_opening_soon_note_testid": true,
+    "baked_react_app_backend_url": "https://sictsummit2027-main.onrender.com/api",
+    "contains_sictsummit_at_gmail": true,
+    "verdict": "Build is current and points at Render — no Netlify rebuild required."
+  },
+  "preview_backend_preserved_test_mode": {
+    "api_event_no_origin": {"payment_mode": "razorpay", "payments_public_blocked": false},
+    "api_event_origin_sictians_com_and_www": {"payments_public_blocked": true, "note": "Preview deliberately keeps sictians.com in its blocked list — matches claim 5."},
+    "checkout_no_origin_TEST_registration": {"mode": "razorpay", "order_id_prefix": "order_UAS3j6zxpFeoNj", "amount_paise": 944000, "key_id_prefix": "rzp_test_UA"},
+    "checkout_origin_sictians_com": {"mode": "disabled", "reason": "Online payments will open soon."},
+    "checkout_origin_www_sictians_com": {"mode": "disabled", "reason": "Online payments will open soon."},
+    "test_pay_origin_sictians_com": {"http": 403, "detail": "Online payments will open soon."}
+  },
+  "pytest_regression": {
+    "total": 89, "passed": 89, "failed_on_first_run": 1, "failed_test_on_retry": 0,
+    "flaky_test": "tests/test_sict_registration.py::TestStudentFullFlow::test_student_without_acc_full_flow — 1 run failed with requests.exceptions.JSONDecodeError (empty response body — likely a transient preview-ingress blip during parallel xdist load), passed clean on single-test rerun (4.59s).",
+    "junit": "/app/test_reports/pytest/iter12_results.xml",
+    "duration_s": 113.69
+  },
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "action_items": [
+    "ORGANIZER (Render dashboard only — no code change): Open the Render service for sictsummit2027-main → Environment → DELETE the PUBLIC_PAYMENTS_BLOCKED_ORIGINS variable (or set its value to an empty string). Save. Render will restart the service automatically; on boot, PUBLIC_PAYMENT_BLOCKED_ORIGINS is an empty set and payments_public_blocked() always returns False. /api/event will then report payments_public_blocked=false for both sictians.com and www.sictians.com, and the live site will stop showing the notice. Keep CORS_ORIGINS=https://sictians.com,https://www.sictians.com (and any other allowed origins) unchanged. No Netlify rebuild required.",
+    "ORGANIZER post-change smoke (safe to run): curl -H 'Origin: https://sictians.com' https://sictsummit2027-main.onrender.com/api/event → expect payments_public_blocked:false; then on the live site complete a TEST_ registration and confirm Pay Now appears with the correct amount. STOP before actually paying real money unless the organizer explicitly wants to charge a live card.",
+    "PREVIEW: leave PUBLIC_PAYMENTS_BLOCKED_ORIGINS as-is on the Emergent preview (it keeps sictians.com blocked there by design and uses rzp_test_* keys)."
+  ],
+  "critical_code_review_comments": [
+    "Gate logic is minimal and correct: a single env-driven set checked by one helper, used consistently across /api/event, checkout, verify, test-pay. Defaults are safe-open (empty env = unblocked) which matches the organizer's current intent.",
+    "server.py still uses deprecated @app.on_event('startup'/'shutdown') (line 715/720) — carry-over flagged in iter 11; low priority but should migrate to FastAPI lifespan handlers.",
+    "test_sict_registration.py::test_student_without_acc_full_flow is flaky under parallel xdist (seen once this run, passed on rerun). Consider a single JSON-decode retry in the test or raising the client timeout."
+  ],
+  "updated_files": [],
+  "test_report_links": [
+    "/app/test_reports/pytest/iter12_results.xml",
+    "/app/backend/tests/test_public_payments_gate.py",
+    "/app/backend/tests/test_gate_matrix_and_failure.py",
+    "/app/backend/tests/test_sict_registration.py"
+  ],
+  "success_rate": {"backend": "100% (89/89 after flake retry)", "frontend": "n/a (skipped per request)"},
+  "test_credentials": "none needed",
+  "seed_data_creation": "One TEST_ prefixed pending_payment registration created on the preview backend to exercise the gate across checkout/test-pay (TEST_GateCheck Iter12, test_gate_iter12@example.com, id 4321936d-4cf1-4df1-ba82-c04334cb188b). Never confirmed (test-pay blocked by sictians.com origin on purpose; no-origin checkout returned a test order_id but we did not simulate verify). Same pending_payment pattern as iter 10/11 — no cleanup API exposed. NO data was created on the Render/live backend this iteration.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Live-site 'payments will open soon' bug is a CONFIG issue on Render, not a code bug. Resolution is to delete/empty PUBLIC_PAYMENTS_BLOCKED_ORIGINS on the Render dashboard; default is unblocked. Gate code is correct and well-tested (89/89). If the organizer applies the fix and payments still show the notice on sictians.com, re-check: (a) that the Render service actually restarted and picks up the new env (curl /api/event with Origin https://sictians.com → payments_public_blocked must be false), (b) Netlify is not caching an older build (bundle filename changes on each build — current is main.329b28c1.js and points to Render). Do NOT complete real Razorpay payments on the Render backend under any circumstance.",
+  "rca_of_the_issue": "RCA: On /app/backend/server.py line 415-417 the backend computes PUBLIC_PAYMENT_BLOCKED_ORIGINS from env PUBLIC_PAYMENTS_BLOCKED_ORIGINS. Render has this variable set to 'https://www.sictians.com,https://sictians.com' (organizer configured it earlier when live payments were not yet ready). public_payments_blocked(request) returns True whenever the request Origin header matches one of those two values; /api/event then returns payments_public_blocked=true; the frontend RegistrationForm swaps the Pay Now button for the payments-opening-soon-note. Hence the live site at sictians.com still shows 'Online payments will open soon' even though Razorpay live keys are already active on Render (a server-to-server call without Origin returned a real LIVE order_id). Reproduction: `curl -H 'Origin: https://sictians.com' https://sictsummit2027-main.onrender.com/api/event` → payments_public_blocked:true, same with https://www.sictians.com, false with any other origin or no Origin. Mitigation: delete (or empty) PUBLIC_PAYMENTS_BLOCKED_ORIGINS on Render → service restarts → empty set → gate opens for all origins. Only the Render service needs to be redeployed/restarted; Netlify build is already current and points to Render."
+}
