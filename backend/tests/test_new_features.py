@@ -369,6 +369,56 @@ class TestStudentWithAccommodation:
         assert pay["fee_amount"] == 944000
 
 
+# ---- International Delegate: USD checkout in Razorpay Test Mode ----
+class TestInternationalDelegateUSD:
+    def test_usd_pricing_published(self):
+        r = requests.get(f"{API}/event").json()
+        intl = next(c for c in r["categories"] if c["name"] == "International Delegate")
+        assert intl["checkout_enabled"] is True
+        pr = {p["accommodation"]: p for p in intl["pricing"]}
+        assert pr["with_accommodation"]["total"] == 23600 and pr["with_accommodation"]["currency"] == "USD"
+        assert pr["without_accommodation"]["total"] == 17700 and pr["without_accommodation"]["currency"] == "USD"
+
+    def test_usd_order_created_server_side_and_confirmed(self):
+        reg = requests.post(f"{API}/registrations", json=_payload(
+            category="International Delegate", accommodation="with_accommodation",
+            state="Texas", country="United States")).json()
+        ck = requests.post(f"{API}/registrations/{reg['id']}/checkout").json()
+        assert ck["mode"] == "razorpay"
+        assert ck["currency"] == "USD"
+        assert ck["amount"] == 23600
+        assert ck["order_id"].startswith("order_")
+        # cross-check the order on Razorpay's side (currency + amount)
+        import os as _os
+        from payments import _key_secret
+        key_id = _os.environ.get("RAZORPAY_KEY_ID")
+        secret = _key_secret()
+        if key_id and secret:
+            o = requests.get(f"https://api.razorpay.com/v1/orders/{ck['order_id']}", auth=(key_id, secret)).json()
+            assert o["amount"] == 23600 and o["currency"] == "USD"
+        pay = payments.pay(reg['id'], "success")
+        assert pay.status_code == 200, pay.text
+        fin = pay.json()
+        assert fin["status"] == "confirmed" and fin["fee_amount"] == 23600
+
+    def test_usd_without_accommodation_total(self):
+        reg = requests.post(f"{API}/registrations", json=_payload(
+            category="International Delegate", accommodation="without_accommodation",
+            state="Texas", country="United States")).json()
+        ck = requests.post(f"{API}/registrations/{reg['id']}/checkout").json()
+        assert ck["amount"] == 17700 and ck["currency"] == "USD"
+
+    def test_public_origin_still_blocked_for_usd(self):
+        reg = requests.post(f"{API}/registrations", json=_payload(
+            category="International Delegate", accommodation="without_accommodation",
+            state="Texas", country="United States"),
+            headers={"Origin": "https://www.sictians.com"}).json()
+        ck = requests.post(f"{API}/registrations/{reg['id']}/checkout",
+                           headers={"Origin": "https://www.sictians.com"}).json()
+        assert ck["mode"] == "disabled"
+        assert "Online payments will open soon." in ck["reason"]
+
+
 # ---- New categories: confirmed standard pricing (With 9,440 / Without 5,900) ----
 class TestNewCategories:
     @pytest.mark.parametrize("name,acc,expected", [

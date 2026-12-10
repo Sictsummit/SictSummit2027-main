@@ -30,7 +30,7 @@ const EMPTY = {
   years_experience: "", area_of_interest: [], area_other: "", presentation_interest: "", city: "", state: "", country: "", email: "", mobile: ""
 };
 
-const FALLBACK_DISABLED = ["Industry Partner", "International Delegate"];
+const FALLBACK_DISABLED = ["Industry Partner"];
 
 const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-");
 const asInterestList = (v) => (Array.isArray(v) ? v.filter(Boolean) : v ? [v] : []);
@@ -99,6 +99,26 @@ export const RegistrationModal = ({ open, onClose, onConfirmed, onProceed, prefi
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [cfg, setCfg] = useState(null);
+
+  // Lock background scrolling while the form is open (Lenis + body), keep the
+  // page underneath from shifting, and restore the original scroll position
+  // when the form closes.
+  useEffect(() => {
+    const y = window.scrollY;
+    const { body, documentElement } = document;
+    const scrollbarWidth = window.innerWidth - document.documentElement.clientWidth;
+    body.style.overflow = "hidden";
+    documentElement.style.overflow = "hidden";
+    if (scrollbarWidth > 0) body.style.paddingRight = `${scrollbarWidth}px`;
+    if (window.__lenis) window.__lenis.stop();
+    return () => {
+      body.style.overflow = "";
+      documentElement.style.overflow = "";
+      body.style.paddingRight = "";
+      if (window.__lenis) window.__lenis.start();
+      window.scrollTo(0, y);
+    };
+  }, []);
   const defaults = prefill
     ? {
         ...prefill,
@@ -211,9 +231,9 @@ export const RegistrationModal = ({ open, onClose, onConfirmed, onProceed, prefi
         animate={{ opacity: 1, y: 0, scale: 1 }}
         transition={{ type: "spring", stiffness: 320, damping: 30 }}
         data-testid="registration-form-panel"
-        className="max-h-[94vh] w-full overflow-y-auto rounded-t-3xl border border-[#E3EAF3] bg-white p-6 shadow-2xl sm:mx-auto sm:max-w-lg sm:rounded-3xl sm:p-8"
+        className="flex max-h-[94vh] w-full flex-col overflow-hidden rounded-t-3xl border border-[#E3EAF3] bg-white shadow-2xl sm:mx-auto sm:max-w-lg sm:rounded-3xl"
       >
-        <div className="flex items-start justify-between gap-4">
+        <div className="flex items-start justify-between gap-4 border-b border-[#E3EAF3] px-6 pb-4 pt-6 sm:px-8 sm:pt-8">
           <div>
             <p className="text-[11px] font-bold uppercase tracking-[0.22em] text-skyblue-deep">SICT National Summit 2027</p>
             <h3 className="mt-1 text-2xl font-extrabold tracking-tight text-navy-900">Registration</h3>
@@ -231,6 +251,7 @@ export const RegistrationModal = ({ open, onClose, onConfirmed, onProceed, prefi
             <X className="h-5 w-5" />
           </button>
         </div>
+        <div data-testid="registration-form-scroll-area" className="flex-1 overflow-y-auto px-6 pb-8 pt-5 sm:px-8">
 
         {error && (
           <div role="alert" data-testid="payment-failed-alert" className="mt-5 flex items-start gap-3 rounded-xl border border-crimson/30 bg-crimson/5 p-4 text-sm text-navy-900">
@@ -514,6 +535,7 @@ export const RegistrationModal = ({ open, onClose, onConfirmed, onProceed, prefi
             {payModeLabel(cfg)}
           </p>
         </form>
+        </div>
       </motion.div>
     </div>
   );

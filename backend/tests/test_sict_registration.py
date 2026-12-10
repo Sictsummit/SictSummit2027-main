@@ -64,7 +64,13 @@ class TestEventConfig:
     def test_disabled_categories(self):
         r = requests.get(f"{API}/event").json()
         cats = {c["name"]: c for c in r["categories"]}
-        assert cats["International Delegate"]["checkout_enabled"] is False
+        # International Delegate now checks out in USD (public origins stay blocked by the gate)
+        intl = cats["International Delegate"]
+        assert intl["checkout_enabled"] is True
+        intl_p = {p["accommodation"]: p for p in intl["pricing"]}
+        assert intl_p["with_accommodation"]["total"] == 23600
+        assert intl_p["without_accommodation"]["total"] == 17700
+        assert intl_p["with_accommodation"]["currency"] == "USD"
         assert cats["Industry Partner"]["checkout_enabled"] is False
         # new categories (Doctor/Nurse/Allied/Others) use the confirmed standard pricing
         for name in ("Doctor", "Nurse", "Allied Healthcare Professionals", "Others"):

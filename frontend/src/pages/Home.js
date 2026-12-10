@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
+import { Mail } from "lucide-react";
 import { useLenis } from "@/hooks/useLenis";
 import { Navbar } from "@/components/sict/Navbar";
 import { Hero } from "@/components/sict/Hero";
@@ -61,6 +62,14 @@ export default function Home() {
                 </a>
               ))}
             </div>
+            <a
+              data-testid="footer-official-email"
+              href="mailto:sictsummit@gmail.com"
+              className="inline-flex items-center gap-2 rounded-full border border-skyblue/40 bg-skyblue/10 px-5 py-2.5 text-sm font-extrabold text-skyblue-deep shadow-[0_10px_30px_-14px_rgba(22,110,180,0.45)] transition-transform duration-200 hover:scale-[1.03] hover:bg-skyblue/20"
+            >
+              <Mail className="h-4 w-4" />
+              Official Summit Email:&nbsp;<span className="underline underline-offset-2">sictsummit@gmail.com</span>
+            </a>
             <p className="text-xs text-slate-400">{EVENT.dates} · {EVENT.venue}</p>
             <p className="text-xs text-slate-400">{EVENT.venueAddress}</p>
             <div className="mt-2 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs font-semibold text-slate-500">

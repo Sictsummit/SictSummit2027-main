@@ -3,6 +3,7 @@ import {
   Building2,
   CalendarDays,
   GraduationCap,
+  Mail,
   MapPin,
   MonitorPlay,
   Navigation,
@@ -167,6 +168,24 @@ export const Details = ({ onRegister }) => (
         </motion.div>
 
         <div id="contact" className="grid gap-4 sm:grid-cols-2 lg:col-span-3">
+          <motion.a
+            variants={reveal}
+            custom={1}
+            initial="hidden"
+            whileInView="show"
+            viewport={{ once: true, amount: 0.15 }}
+            href="mailto:sictsummit@gmail.com"
+            data-testid="contact-official-email"
+            className="flex items-center gap-3 rounded-2xl border-2 border-skyblue/50 bg-skyblue/10 p-5 shadow-[0_14px_40px_-20px_rgba(22,110,180,0.5)] transition-transform duration-200 hover:scale-[1.02] sm:col-span-2 lg:col-span-3"
+          >
+            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-skyblue/20">
+              <Mail className="h-4 w-4 text-skyblue-deep" />
+            </span>
+            <div className="min-w-0">
+              <p className="text-xs font-bold uppercase tracking-[0.14em] text-skyblue-deep">Official Summit Email</p>
+              <p className="truncate text-base font-extrabold text-navy-900 underline underline-offset-2">sictsummit@gmail.com</p>
+            </div>
+          </motion.a>
           {EVENT.contacts.map((c, i) => (
             <motion.div
               key={c.tel}

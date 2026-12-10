@@ -59,10 +59,10 @@ def test_pricing_matrix_and_checkout_flags(category, accommodation, expected_amo
 
 
 def test_disabled_international_and_industry():
-    for cat in ("International Delegate", "Industry Partner"):
-        reg = requests.post(f"{API}/registrations", json=_payload(cat, "without_accommodation")).json()
-        ck = requests.post(f"{API}/registrations/{reg['id']}/checkout").json()
-        assert ck["mode"] == "disabled"
+    # Industry Partner stays disabled; International Delegate now checks out in USD
+    reg = requests.post(f"{API}/registrations", json=_payload("Industry Partner", "without_accommodation")).json()
+    ck = requests.post(f"{API}/registrations/{reg['id']}/checkout").json()
+    assert ck["mode"] == "disabled"
 
 
 def test_failed_then_success_retry():

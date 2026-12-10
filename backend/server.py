@@ -58,11 +58,12 @@ FEE_RULES = {
         {"id": "without_accommodation", "label": "Without Accommodation", "amount": 200000, "currency": INR, "enabled": True},
         {"id": "with_accommodation", "label": "With Accommodation", "amount": 800000, "currency": INR, "enabled": True},
     ],
+    # International Delegate: USD 236 (with) / USD 177 (without), inclusive of 18% IGST —
+    # orders are created server-side in USD; public origins stay blocked by the
+    # payments gate until live keys + merchant international activation
     "International Delegate": [
-        {"id": "with_accommodation", "label": "With Accommodation", "amount": 20000, "currency": USD, "enabled": False,
-         "reason": "USD checkout must be verified for the merchant account before this option opens."},
-        {"id": "without_accommodation", "label": "Without Accommodation", "amount": 15000, "currency": USD, "enabled": False,
-         "reason": "USD checkout must be verified for the merchant account before this option opens."},
+        {"id": "with_accommodation", "label": "With Accommodation", "amount": 20000, "currency": USD, "enabled": True},
+        {"id": "without_accommodation", "label": "Without Accommodation", "amount": 15000, "currency": USD, "enabled": True},
     ],
     "Industry Partner": [
         {"id": "with_accommodation", "label": "With Accommodation", "amount": None, "currency": None, "enabled": False,
@@ -548,12 +549,22 @@ async def create_checkout(reg_id: str, tasks: BackgroundTasks, request: Request)
 
     if payment_mode() == 'razorpay':
         rc = razorpay_client()
-        order = rc.order.create({
-            "amount": breakdown["total"],
-            "currency": breakdown["currency"],
-            "receipt": reg.pass_id,
-            "payment_capture": 1,
-        })
+        try:
+            order = rc.order.create({
+                "amount": breakdown["total"],
+                "currency": breakdown["currency"],
+                "receipt": reg.pass_id,
+                "payment_capture": 1,
+            })
+        except Exception as exc:
+            logger.warning("Razorpay order creation failed for %s (%s): %s", reg.pass_id, breakdown["currency"], exc)
+            return {
+                "mode": "disabled", "reg": reg,
+                "reason": ("USD checkout is temporarily unavailable — international payments are not yet "
+                           "enabled on the merchant account. Your selection stays in USD."
+                           if breakdown["currency"] == USD else
+                           "The payment gateway is temporarily unavailable. Please try again in a moment."),
+            }
         await db.registrations.update_one(
             {"id": reg.id},
             {"$set": {"razorpay_order_id": order["id"], "payment_mode": "razorpay",
