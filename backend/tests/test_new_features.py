@@ -18,6 +18,8 @@ import requests
 from sqlalchemy import select
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import payments  # noqa: E402
 from dotenv import load_dotenv  # noqa: E402
 load_dotenv(Path(__file__).resolve().parent.parent / '.env')
 
@@ -312,8 +314,7 @@ class TestFullFlowOthersInterested:
         assert reg["status"] == "pending_payment"
         ck = requests.post(f"{API}/registrations/{reg['id']}/checkout").json()
         assert ck["amount"] == 944000
-        pay = requests.post(f"{API}/registrations/{reg['id']}/test-pay",
-                            json={"outcome": "success", "method": "upi"}).json()
+        pay = payments.pay(reg['id'], "success", "upi").json()
         assert pay["status"] == "confirmed"
         assert pay["fee_amount"] == 944000
         # Mongo echo
@@ -363,8 +364,7 @@ class TestStudentWithAccommodation:
         assert ck["amount"] == 944000
         assert ck["breakdown"]["base"] == 800000
         assert ck["breakdown"]["tax_amount"] == 144000
-        pay = requests.post(f"{API}/registrations/{reg['id']}/test-pay",
-                            json={"outcome": "success", "method": "upi"}).json()
+        pay = payments.pay(reg['id'], "success", "upi").json()
         assert pay["status"] == "confirmed"
         assert pay["fee_amount"] == 944000
 
@@ -391,6 +391,6 @@ class TestNewCategories:
         ck = requests.post(f"{API}/registrations/{reg['id']}/checkout")
         assert ck.status_code == 200
         body = ck.json()
-        assert body["mode"] == "test"
+        assert body["mode"] in ("test", "razorpay")
         assert body["amount"] == expected
         assert body["currency"] == "INR"

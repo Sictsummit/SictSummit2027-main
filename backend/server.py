@@ -613,10 +613,19 @@ async def verify_payment(reg_id: str, body: VerifyBody, tasks: BackgroundTasks, 
     if not hmac.compare_digest(expected, body.razorpay_signature):
         raise HTTPException(status_code=400, detail="Payment signature verification failed")
 
+    update = {"status": "confirmed", "payment_id": body.razorpay_payment_id,
+              "payment_mode": "razorpay", "last_error": None, "updated_at": now_iso()}
+    with suppress(Exception):
+        # record the method actually used (UPI / card / net banking) when the
+        # payment exists on Razorpay; unresolvable ids leave it unchanged
+        payment = rc.payment.fetch(body.razorpay_payment_id)
+        method_label = {"upi": "UPI", "card": "Card", "netbanking": "Net Banking",
+                        "wallet": "Wallet", "emi": "EMI"}.get((payment.get("method") or "").lower())
+        if method_label:
+            update["payment_method"] = method_label
     await db.registrations.update_one(
         {"id": reg.id},
-        {"$set": {"status": "confirmed", "payment_id": body.razorpay_payment_id,
-                  "payment_mode": "razorpay", "last_error": None, "updated_at": now_iso()}},
+        {"$set": update},
     )
     return await get_reg(reg_id)
 

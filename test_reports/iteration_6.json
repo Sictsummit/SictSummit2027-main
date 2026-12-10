@@ -1,0 +1,25 @@
+{
+  "summary": "Validated the Netlify-deploy + public-payments-gate release. Backend: 10/10 gate pytest + 11/11 new pricing-matrix & failure-retry pytest + 62/62 pre-existing suite all green (1 flaky Supabase duplicate test passed on retry). Verified via external ingress — /api/event flag flips only for www.sictians.com and sictians.com origins, random Origin stays false. Registrations still accepted from public origin (status pending_payment). Checkout from www/apex returns mode=disabled with 'Online payments will open soon.' reason; test-pay and verify return 403 with same detail. Checkout without public Origin returns mode=test with correct amounts for every category: CVT 590000/944000, Student-Cardiovascular Technology 236000/944000, Doctor/Nurse/Allied Healthcare Professionals/Others 590000/944000. International Delegate + Industry Partner remain mode=disabled. Failed test-pay → payment_failed, retry success → confirmed. Frontend (desktop 1440x900 + mobile 390x844): /terms, /privacy, /cancellation-refund render with legal-title, legal-back-link, legal-organizer-note; home footer has footer-terms-link/privacy-link/refund-link; #contact anchor present on home. No horizontal overflow on home or any legal page in either viewport. Preview registration flow unchanged — registration-submit-button present, payments-opening-soon-note absent (correct). netlify.toml has base=frontend, command yarn install && yarn build, publish=build, NODE_VERSION=20, and SPA redirect /* → /index.html 200. DEPLOYMENT.md documents all required items: base/command/publish, REACT_APP_BACKEND_URL build-time env, GitHub import flow, www primary + apex redirect, Hostinger DNS (A @ 75.2.60.5 + CNAME www <site>.netlify.app), backend hosting Options A/B (with all required env vars), PUBLIC_PAYMENTS_BLOCKED_ORIGINS behaviour, Razorpay test-mode server-side signature verification, and all six Razorpay-review URLs.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": [
+    "/app/backend/tests/test_public_payments_gate.py",
+    "/app/backend/tests/test_gate_matrix_and_failure.py",
+    "/app/test_reports/pytest/gate_results.xml",
+    "/app/test_reports/pytest/full_results.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "server.py still uses deprecated @app.on_event startup/shutdown (DeprecationWarning during tests) — migrate to FastAPI lifespan handler.",
+    "server.py (680 lines) and RegistrationForm.js (537 lines) are nearing the 700-line threshold — plan a split of FEE_RULES/pricing + Razorpay helpers out of server.py, and submit/field helpers out of RegistrationForm.js, before further growth.",
+    "DEPLOYMENT.md notes tightening CORS_ORIGINS from '*' after deploy — worth flagging as a required pre-launch step rather than optional."
+  ],
+  "updated_files": ["/app/backend/tests/test_gate_matrix_and_failure.py"],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "test_credentials": "none required (public endpoints; /app/memory/test_credentials.md is empty, which is fine for this app).",
+  "seed_data_creation": "Added ~15 TEST_ prefixed registrations (TEST_matrix_*@example.com and gate_*@example.com) via /api/registrations in the preview DB to exercise checkout/test-pay/verify. No DELETE endpoint is exposed; records are in preview mode only and harmless.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Gate is strictly Origin-header based; same-origin preview requests have no Origin header so payments_public_blocked stays false — do not try to force the flag by changing .env. Use explicit Origin headers in curl/requests. Student category id is 'Student-Cardiovascular Technology' (hyphen, no space) and Allied is 'Allied Healthcare Professionals'. Doctor/Nurse/Allied/Others are enabled at backend (₹5900/₹9440); the iteration-5 frontend 'category-disabled-note' was from an earlier state and is no longer in effect. Flaky test to watch: test_supabase_email_integration.py::test_different_selection_leaves_supabase_row_unchanged (passed on isolated retry).",
+  "rca of the issue": "N/A — no defects found. All review items 1–12 verified."
+}

@@ -87,18 +87,26 @@ site origins (`https://www.sictians.com,https://sictians.com,<preview origin>`).
   `PUBLIC_PAYMENTS_BLOCKED_ORIGINS` (or clear the variable) and restart the
   backend.
 
-## Razorpay Test Mode
+## Razorpay (Test Mode active)
 
-- `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` live **only** in the backend
-  platform environment. The browser receives only `key_id` + `order_id`; the
-  Key Secret never leaves the server (signature verification is server-side).
-- In the review environment a checkout creates a real Razorpay **test** order
-  for the exact server-calculated tax-inclusive total; a successful payment is
-  verified via HMAC signature, a failed/dismissed one marks the registration
-  `payment_failed` for retry.
+- `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` are saved in the backend platform
+  environment (test slots). The Key Secret never leaves the server — the browser
+  receives only `key_id` + `order_id`, and every payment is verified server-side
+  (order amount/currency match + HMAC signature) before a registration confirms.
+- In the review environment: checkout creates a real Razorpay **test** order for
+  the exact server-calculated tax-inclusive total (the same amount shown on the
+  Pay Now button), opens the hosted Razorpay checkout (Test Mode), and a
+  successful payment confirms the registration and triggers the delegate +
+  admin emails. A failed/abandoned payment leaves the registration
+  `pending_payment` and retryable, with no emails sent.
+- The method actually used (UPI / Card / Net Banking / Wallet / EMI) is fetched
+  from the payment object and stored with the registration.
 - Test transactions stay separate from public traffic: the public site cannot
-  create orders at all, so no public delegate can mix test payments into real
-  registrations, and no delegate/admin emails fire from public traffic.
+  create orders at all (see the gate below), so no public delegate can mix
+  test payments into real registrations. Preview/review registrations are
+  clearly marked `payment_mode` and use test orders.
+- When live checkout is ready: keep the keys' live slots, remove the origins
+  from `PUBLIC_PAYMENTS_BLOCKED_ORIGINS`, and publish.
 
 ## Razorpay merchant-review URLs (once the site is live)
 

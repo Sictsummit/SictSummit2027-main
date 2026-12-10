@@ -3,7 +3,11 @@ Runs the full matrix requested by the reviewer and prints a summary.
 """
 import asyncio, os, sys, time, json
 from pathlib import Path
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import requests
+import payments
 from dotenv import load_dotenv
 from sqlalchemy import select, delete
 
@@ -80,11 +84,12 @@ async def main():
     d = await mdb.registrations.find_one({"id": rid}, {"_id": 0})
     print(f"  after checkout: email_status={d['email_status']} admin={d['admin_email_status']}")
     assert d['email_status'] == 'pending' and d['admin_email_status'] == 'pending', "CHECKOUT must leave both pending"
-    requests.post(f"{API}/registrations/{rid}/test-pay", json={"outcome": "failure"})
+    fail_resp = payments.pay(rid, "failure")
+    assert fail_resp.status_code == 400, "tampered callback must be rejected"
     time.sleep(3)
     d = await mdb.registrations.find_one({"id": rid}, {"_id": 0})
     print(f"  after failed-pay: status={d['status']} email={d['email_status']} admin={d['admin_email_status']}")
-    assert d['status'] == 'payment_failed', f"expected payment_failed, got {d['status']}"
+    assert d['status'] == 'pending_payment', f"failed payment must leave registration retryable, got {d['status']}"
     assert d['email_status'] == 'pending' and d['admin_email_status'] == 'pending', "FAILED payment must NOT send emails"
     results['A_trigger_matrix'] = 'PASS'
 
@@ -96,7 +101,7 @@ async def main():
     rid = reg['id']; pid = reg['pass_id']
     print(f"  created {pid} for delivered@resend.dev")
     requests.post(f"{API}/registrations/{rid}/checkout")
-    requests.post(f"{API}/registrations/{rid}/test-pay", json={"outcome": "success", "method": "upi"})
+    payments.pay(rid, "success", "upi")
     d = await wait_for(rid, lambda x: x['status'] == 'confirmed' and x['email_status'] in ('sent', 'failed') and x['admin_email_status'] in ('sent', 'failed'), tries=40)
     print(f"  final: delegate={d['email_status']} provider={d.get('email_provider_id')} admin={d['admin_email_status']} admin_provider={d.get('admin_email_provider_id')}")
     print(f"         delegate_error={d.get('email_error')}")
@@ -126,8 +131,8 @@ async def main():
     print("\n=== C: exactly-once (repeat test-pay) ===")
     sent_at1 = d.get('email_sent_at'); pr1 = d.get('email_provider_id')
     asent1 = d.get('admin_email_sent_at'); apr1 = d.get('admin_email_provider_id')
-    requests.post(f"{API}/registrations/{rid}/test-pay", json={"outcome": "success", "method": "upi"})
-    requests.post(f"{API}/registrations/{rid}/test-pay", json={"outcome": "success", "method": "upi"})
+    payments.pay(rid, "success", "upi")
+    payments.pay(rid, "success", "upi")
     time.sleep(6)
     d2 = await mdb.registrations.find_one({"id": rid}, {"_id": 0})
     print(f"  after 2x repeat: delegate sent_at same? {d2.get('email_sent_at')==sent_at1} provider same? {d2.get('email_provider_id')==pr1}")

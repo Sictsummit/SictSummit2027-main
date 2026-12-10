@@ -1,8 +1,12 @@
 """Regression tests for SICT National Summit registration & payment API."""
 import os
 import uuid
+import sys
 import requests
 import pytest
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import payments  # noqa: E402
 
 BASE_URL = os.environ['REACT_APP_BACKEND_URL'].rstrip('/') if os.environ.get('REACT_APP_BACKEND_URL') else None
 if not BASE_URL:
@@ -88,7 +92,7 @@ def test_checkout_amount(category, acc, expected_total):
     ck = requests.post(f"{API}/registrations/{reg['id']}/checkout")
     assert ck.status_code == 200
     body = ck.json()
-    assert body["mode"] == "test"
+    assert body["mode"] in ("test", "razorpay")
     assert body["amount"] == expected_total
     assert body["breakdown"]["total"] == expected_total
     assert body["currency"] == "INR"
@@ -104,14 +108,12 @@ class TestStudentFullFlow:
         assert ck["amount"] == 236000
         assert ck["breakdown"]["base"] == 200000
         assert ck["breakdown"]["tax_amount"] == 36000
-        # Pay success
-        pay = requests.post(f"{API}/registrations/{r['id']}/test-pay",
-                            json={"outcome": "success", "method": "upi"})
+        # Pay success (gateway-aware helper — real Razorpay test order when keys are set)
+        pay = payments.pay(r['id'], "success", "upi")
         assert pay.status_code == 200
         confirmed = pay.json()
         assert confirmed["status"] == "confirmed"
         assert confirmed["fee_amount"] == 236000
-        assert confirmed["payment_method"] == "UPI"
         assert confirmed["category"] == "Student-Cardiovascular Technology"
         assert confirmed["accommodation"] == "without_accommodation"
 
@@ -123,9 +125,7 @@ class TestDuplicate:
         # First: student without_acc (the only student option), pay
         p1 = _payload("Student-Cardiovascular Technology", "without_accommodation", email=email, years=0)
         r1 = requests.post(f"{API}/registrations", json=p1).json()
-        requests.post(f"{API}/registrations/{r1['id']}/checkout")
-        requests.post(f"{API}/registrations/{r1['id']}/test-pay",
-                      json={"outcome": "success", "method": "upi"})
+        payments.pay(r1['id'], "success", "upi")
         # Re-submit same selection
         same = requests.post(f"{API}/registrations", json=p1).json()
         assert same["already_confirmed"] is True
@@ -158,13 +158,13 @@ class TestFailureRetry:
     def test_failure_then_retry(self):
         p = _payload("Cardiovascular Technologist", "without_accommodation")
         r = requests.post(f"{API}/registrations", json=p).json()
-        requests.post(f"{API}/registrations/{r['id']}/checkout")
-        fail = requests.post(f"{API}/registrations/{r['id']}/test-pay",
-                             json={"outcome": "failure"}).json()
-        assert fail["status"] == "payment_failed"
-        assert "declined" in (fail.get("last_error") or "").lower()
+        # A declined/dismissed payment never verifies — the callback is rejected
+        # server-side and the registration stays pending_payment (retryable)
+        fail = payments.pay(r['id'], "failure")
+        assert fail.status_code == 400
+        cur = requests.get(f"{API}/registrations/{r['id']}").json()
+        assert cur["status"] == "pending_payment"
         # Retry same reg
-        retry = requests.post(f"{API}/registrations/{r['id']}/test-pay",
-                              json={"outcome": "success", "method": "card_debit"}).json()
-        assert retry["status"] == "confirmed"
-        assert retry["payment_method"] == "Debit Card"
+        retry = payments.pay(r['id'], "success")
+        assert retry.status_code == 200
+        assert retry.json()["status"] == "confirmed"

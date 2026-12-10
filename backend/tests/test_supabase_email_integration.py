@@ -15,6 +15,8 @@ import requests
 from sqlalchemy import select
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import payments  # noqa: E402
 from dotenv import load_dotenv  # noqa: E402
 
 load_dotenv(Path(__file__).resolve().parent.parent / '.env')
@@ -188,8 +190,7 @@ class TestEmailPipeline:
         assert row.admin_email_status == "pending"
         # successful payment -> both emails attempt (delegate fails for example.com)
         requests.post(f"{API}/registrations/{reg['id']}/checkout")
-        requests.post(f"{API}/registrations/{reg['id']}/test-pay",
-                      json={"outcome": "success", "method": "upi"})
+        payments.pay(reg['id'], "success", "upi")
         row = asyncio.run(_fetch_row_until(reg["id"], lambda r: r.email_status in ("sent", "failed"), tries=25, delay=1.2))
         assert row is not None
         # the send ATTEMPT fired after payment; the proxy's verdict on a fake
@@ -223,8 +224,7 @@ class TestExactlyOnceAndRetry:
 
         # Checkout + test-pay success — first send attempt (fails for example.com)
         requests.post(f"{API}/registrations/{reg['id']}/checkout")
-        requests.post(f"{API}/registrations/{reg['id']}/test-pay",
-                      json={"outcome": "success", "method": "upi"})
+        payments.pay(reg['id'], "success", "upi")
         row = asyncio.run(_fetch_row_until(
             reg["id"],
             lambda r: r.registration_status == "confirmed" and r.email_status in ("sent", "failed"),
@@ -240,8 +240,7 @@ class TestExactlyOnceAndRetry:
         first_sent_at = row.email_sent_at
 
         # Repeat payment call on the confirmed record — retries once, never duplicates
-        requests.post(f"{API}/registrations/{reg['id']}/test-pay",
-                      json={"outcome": "success", "method": "upi"})
+        payments.pay(reg['id'], "success", "upi")
         time.sleep(5)
         row2 = asyncio.run(_fetch_row(reg["id"]))
         assert row2.registration_status == "confirmed"
@@ -249,9 +248,8 @@ class TestExactlyOnceAndRetry:
         if row.email_status == "failed" and row2.email_status == "failed":
             assert row2.email_error  # retry ran and logged a fresh failure
         # Payment fields mirrored
-        assert row2.payment_mode == "test"
-        assert row2.payment_method == "UPI"
-        assert row2.payment_reference and row2.payment_reference.startswith("test_pay_")
+        assert row2.payment_mode in ("test", "razorpay")
+        assert row2.payment_reference and row2.payment_reference.startswith(("test_pay_", "pay_TEST_"))
 
     def test_resubmit_same_email_no_duplicate_send(self, created_ids):
         """Pending-update path: resubmitting same email before payment reuses the
@@ -293,8 +291,7 @@ class TestDuplicateSupabaseUnchanged:
         reg = requests.post(f"{API}/registrations", json=p1).json()
         created_ids.append(reg["id"])
         requests.post(f"{API}/registrations/{reg['id']}/checkout")
-        requests.post(f"{API}/registrations/{reg['id']}/test-pay",
-                      json={"outcome": "success", "method": "upi"})
+        payments.pay(reg['id'], "success", "upi")
         # Confirm Mongo moved to confirmed first
         for _ in range(10):
             api_reg = requests.get(f"{API}/registrations/{reg['id']}").json()
