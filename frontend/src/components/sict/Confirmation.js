@@ -58,7 +58,7 @@ export const Confirmation = ({ reg, onBack }) => {
     ["Registration Fee", reg.fee_amount ? fmt(reg.fee_amount, reg.currency) : "—"],
     ["Payment Method", reg.payment_method || "—"],
     ["Transaction ID / Payment Reference ID", reg.payment_id || "—"],
-    ["Registration ID", reg.pass_id],
+    ["Event Registration ID", reg.pass_id],
     ["Registration Date", fmtDate(reg.created_at)]
   ];
 
@@ -130,10 +130,17 @@ export const Confirmation = ({ reg, onBack }) => {
             Registration Successful!
           </h1>
           <ECGLine className="mx-auto mt-4 h-7 w-56" />
-          <p className="mt-5 text-sm font-semibold text-slate-500">Registration ID</p>
-          <p data-testid="registration-pass-id" className="mt-1 font-mono text-2xl font-bold tracking-[0.12em] text-crimson sm:text-3xl">
-            {reg.pass_id}
-          </p>
+          <div data-testid="confirmation-success-box" className="mt-5 rounded-2xl border border-emerald-300 bg-emerald-50 p-4 text-left">
+            <p className="flex items-center gap-2 text-sm font-bold text-emerald-700">
+              <CheckCircle2 className="h-4 w-4 shrink-0" /> Payment successful. Your registration is confirmed.
+            </p>
+            <p className="mt-2 text-sm text-slate-600">
+              Event Registration ID:{" "}
+              <span data-testid="registration-pass-id" className="font-mono text-base font-bold tracking-[0.08em] text-crimson">
+                {reg.pass_id}
+              </span>
+            </p>
+          </div>
 
           <dl className="mt-8 text-left">
             {details.map(([label, value, testid]) => {
@@ -149,7 +156,7 @@ export const Confirmation = ({ reg, onBack }) => {
                 "Registration Fee": "confirmation-fee",
                 "Payment Method": "confirmation-payment-method",
                 "Transaction ID / Payment Reference ID": "confirmation-transaction-id",
-                "Registration ID": "confirmation-registration-id",
+                "Event Registration ID": "confirmation-registration-id",
                 "Registration Date": "confirmation-registration-date"
               }[label];
               return <Row key={label} label={label} value={value} testid={tid} />;
@@ -192,7 +199,7 @@ export const Confirmation = ({ reg, onBack }) => {
           </button>
         </div>
         <p className="no-print mt-5 text-center text-sm text-slate-500">
-          Keep your Registration ID <span className="font-mono font-semibold text-navy-900">{reg.pass_id}</span> for any
+          Keep your Event Registration ID <span className="font-mono font-semibold text-navy-900">{reg.pass_id}</span> for any
           queries. For changes, contact the organizing committee on the numbers above.
         </p>
       </div>

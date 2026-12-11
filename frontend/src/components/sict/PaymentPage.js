@@ -3,16 +3,13 @@ import { motion } from "framer-motion";
 import {
   AlertTriangle,
   ArrowLeft,
-  Building2,
-  CheckCircle2,
   CreditCard,
   Landmark,
   Loader2,
   Lock,
   ShieldAlert,
   Smartphone,
-  Wallet,
-  X
+  Wallet
 } from "lucide-react";
 import { getEventConfig, testPay, verifyPayment } from "@/lib/api";
 import { EVENT } from "@/constants/event";
@@ -87,7 +84,7 @@ export const PaymentPage = ({ data, onConfirmed, onCancel }) => {
         amount: checkout.amount,
         currency: checkout.currency,
         name: "SICT National Summit 2027",
-        description: `Registration ${checkout.pass_id}`,
+        description: "Event Registration",
         order_id: checkout.order_id,
         prefill: { name: checkout.name, email: checkout.email, contact: checkout.contact },
         theme: { color: "#DA1F33" },
@@ -101,15 +98,19 @@ export const PaymentPage = ({ data, onConfirmed, onCancel }) => {
             });
             onConfirmed(r);
           } catch (e) {
-            setStatus("failed");
-            setError(friendly(e));
+            const msg = friendly(e);
+            // a real payment that is still processing (not yet captured) keeps
+            // the registration unconfirmed and the Event Registration ID hidden
+            if (msg.includes("verifying your payment")) setStatus("verifying");
+            else setStatus("failed");
+            setError(msg);
           }
         },
         modal: { ondismiss: () => setStatus("dismissed") }
       });
       rzp.on("payment.failed", () => {
         setStatus("failed");
-        setError("The payment failed or was declined. Your registration is saved — you can retry with the same registration.");
+        setError("Payment wasn't completed. Please try again. Your registration is saved — you can retry with the same registration.");
       });
       rzp.open();
     } else {
@@ -119,7 +120,7 @@ export const PaymentPage = ({ data, onConfirmed, onCancel }) => {
         if (r.status === "confirmed") onConfirmed(r);
         else {
           setStatus("failed");
-          setError(r.last_error || "Payment was declined. Your registration is saved — you can retry with the same registration.");
+          setError(r.last_error || "Payment wasn't completed. Please try again. Your registration is saved — you can retry with the same registration.");
         }
       } catch (e) {
         setStatus("failed");
@@ -133,7 +134,7 @@ export const PaymentPage = ({ data, onConfirmed, onCancel }) => {
     try {
       const r = await testPay(reg.id, "failure", method);
       setStatus("failed");
-      setError(r.last_error || "Payment was declined. Your registration is saved — you can retry with the same registration.");
+      setError(r.last_error || "Payment wasn't completed. Please try again. Your registration is saved — you can retry with the same registration.");
     } catch (e) {
       setStatus("failed");
       setError(friendly(e));
@@ -168,14 +169,17 @@ export const PaymentPage = ({ data, onConfirmed, onCancel }) => {
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.4, delay: 0.05, ease: "easeOut" }}
-          data-testid="registration-success-banner"
-          className="mt-4 flex items-start gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4"
+          data-testid="payment-pending-banner"
+          role="status"
+          className="mt-4 flex items-start gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4"
         >
-          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+          <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />
           <div className="text-sm">
-            <p className="font-bold text-navy-900">Thank you! Your registration has been successfully submitted.</p>
-            <p className="mt-0.5 text-slate-600">A confirmation email containing your registration details will be sent to {reg.email} once your payment is completed.</p>
-            <p className="mt-0.5 font-semibold text-skyblue-deep">Registration ID: <span data-testid="registration-success-id" className="font-mono font-bold">{reg.pass_id}</span></p>
+            <p className="font-bold text-amber-700">Payment pending</p>
+            <p className="mt-0.5 text-slate-600">
+              Please complete your payment to confirm your registration. Your unique Event Registration ID will be
+              issued once your payment is verified.
+            </p>
           </div>
         </motion.div>
 
@@ -199,7 +203,6 @@ export const PaymentPage = ({ data, onConfirmed, onCancel }) => {
                 />
               )}
               <SummaryRow label="Event" value={`${EVENT.dates} · ${EVENT.venue}`} testid="payment-summary-event" />
-              <SummaryRow label="Registration ID" value={reg.pass_id} testid="payment-summary-registration-id" />
             </div>
 
             <div className="mt-5 rounded-xl border border-[#E3EAF3] bg-mist p-4">
@@ -261,7 +264,7 @@ export const PaymentPage = ({ data, onConfirmed, onCancel }) => {
 
             {status === "pending" && (
               <div role="status" data-testid="payment-status-pending" className="mt-5 flex items-center gap-3 rounded-xl border border-skyblue/40 bg-skyblue/10 p-4 text-sm font-bold text-skyblue-deep">
-                <Loader2 className="h-4 w-4 shrink-0 animate-spin" /> Payment pending — do not close or refresh this window while we confirm your payment.
+                <Loader2 className="h-4 w-4 shrink-0 animate-spin" /> We're verifying your payment — do not close or refresh this window.
               </div>
             )}
 
@@ -274,7 +277,7 @@ export const PaymentPage = ({ data, onConfirmed, onCancel }) => {
 
             {status === "dismissed" && !error && (
               <div role="status" data-testid="payment-dismissed-note" className="mt-5 flex items-start gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm font-semibold text-amber-700">
-                <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" /> Payment was not completed. Your registration is saved — resume whenever you are ready.
+                <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" /> Payment wasn't completed. Please try again. Your registration is saved — resume whenever you are ready.
               </div>
             )}
 
@@ -285,7 +288,7 @@ export const PaymentPage = ({ data, onConfirmed, onCancel }) => {
               className="mt-6 flex min-h-[52px] w-full items-center justify-center gap-2 rounded-full bg-crimson py-4 text-base font-extrabold text-white shadow-[0_16px_40px_-12px_rgba(218,31,51,0.6)] transition-transform duration-200 hover:scale-[1.02] hover:bg-crimson-bright active:scale-95 disabled:cursor-not-allowed disabled:opacity-60"
             >
               {busy ? (
-                <><Loader2 className="h-5 w-5 animate-spin" /> Processing payment…</>
+                <><Loader2 className="h-5 w-5 animate-spin" /> We're verifying your payment…</>
               ) : (
                 <><Lock className="h-4 w-4" /> Proceed to Pay {fmt(b.total, checkout.currency)}</>
               )}

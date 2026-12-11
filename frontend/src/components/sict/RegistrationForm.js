@@ -433,7 +433,14 @@ export const RegistrationModal = ({ open, onClose, onConfirmed, onProceed, prefi
               <input data-testid="registration-input-city" className={inputCls} placeholder="City" {...register("city", { required: "City is required" })} />
             </Field>
             <Field label="State" error={errors.state}>
-              {country === 'India' ? (
+              {country && country !== 'India' ? (
+                <input
+                  data-testid="registration-input-state-text"
+                  className={inputCls}
+                  placeholder="State / Province"
+                  {...register("state", { required: "State / province is required", minLength: { value: 2, message: "Enter your state or province" } })}
+                />
+              ) : (
                 <SelectWrap
                   testid="registration-input-state"
                   value={state}
@@ -445,13 +452,6 @@ export const RegistrationModal = ({ open, onClose, onConfirmed, onProceed, prefi
                   ))}
                   <option value="Other">Other</option>
                 </SelectWrap>
-              ) : (
-                <input
-                  data-testid="registration-input-state-text"
-                  className={inputCls}
-                  placeholder="State / Province"
-                  {...register("state", { required: "State / province is required", minLength: { value: 2, message: "Enter your state or province" } })}
-                />
               )}
             </Field>
             <Field label="Country" error={errors.country}>

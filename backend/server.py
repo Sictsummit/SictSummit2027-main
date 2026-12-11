@@ -264,7 +264,7 @@ class Registration(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    pass_id: str = Field(default_factory=make_pass_id)
+    pass_id: str | None = Field(default=None)  # the public Event Registration ID — issued only on confirmed payment
     full_name: str = ""
     hospital: str = ""
     designation: str = ""
@@ -566,7 +566,7 @@ async def create_checkout(reg_id: str, tasks: BackgroundTasks, request: Request)
             order = rc.order.create({
                 "amount": breakdown["total"],
                 "currency": breakdown["currency"],
-                "receipt": reg.pass_id,
+                "receipt": reg.pass_id or reg.id,
                 "payment_capture": 1,
             })
         except Exception as exc:
@@ -588,7 +588,7 @@ async def create_checkout(reg_id: str, tasks: BackgroundTasks, request: Request)
         return {
             "mode": "razorpay", "key_id": key_id, "order_id": order["id"],
             "amount": breakdown["total"], "currency": breakdown["currency"], "breakdown": breakdown,
-            "pass_id": reg.pass_id, "name": reg.full_name, "email": reg.email, "contact": reg.mobile,
+            "name": reg.full_name, "email": reg.email, "contact": reg.mobile,
         }
 
     await db.registrations.update_one(
@@ -598,7 +598,7 @@ async def create_checkout(reg_id: str, tasks: BackgroundTasks, request: Request)
     )
     return {
         "mode": "test", "amount": breakdown["total"], "currency": breakdown["currency"], "breakdown": breakdown,
-        "pass_id": reg.pass_id, "name": reg.full_name, "email": reg.email, "contact": reg.mobile,
+        "name": reg.full_name, "email": reg.email, "contact": reg.mobile,
     }
 
 
@@ -650,13 +650,21 @@ async def verify_payment(reg_id: str, body: VerifyBody, tasks: BackgroundTasks, 
         raise HTTPException(status_code=400, detail="Payment signature verification failed")
 
     update = {"status": "confirmed", "payment_id": body.razorpay_payment_id,
-              "payment_mode": "razorpay", "last_error": None, "updated_at": now_iso()}
+              "payment_mode": "razorpay", "pass_id": reg.pass_id or make_pass_id(),
+              "last_error": None, "updated_at": now_iso()}
+    payment_state = None
     with suppress(Exception):
-        # record the method actually used (UPI / card / net banking) when the
-        # payment exists on Razorpay; unresolvable ids leave it unchanged
-        payment = rc.payment.fetch(body.razorpay_payment_id)
+        # fetch the payment to confirm capture + order ownership; unresolvable
+        # ids (test-mode simulations) leave payment_state None — the signature +
+        # order amount/currency checks above remain the gate
+        payment_state = rc.payment.fetch(body.razorpay_payment_id)
+    if payment_state is not None:
+        if payment_state.get("order_id") != body.razorpay_order_id:
+            raise HTTPException(status_code=400, detail="Payment does not belong to this order. Please contact the organizing committee.")
+        if payment_state.get("status") != "captured":
+            raise HTTPException(status_code=409, detail="We're verifying your payment. Please check back in a moment.")
         method_label = {"upi": "UPI", "card": "Card", "netbanking": "Net Banking",
-                        "wallet": "Wallet", "emi": "EMI"}.get((payment.get("method") or "").lower())
+                        "wallet": "Wallet", "emi": "EMI"}.get((payment_state.get("method") or "").lower())
         if method_label:
             update["payment_method"] = method_label
     await db.registrations.update_one(
@@ -688,6 +696,7 @@ async def test_pay(reg_id: str, body: TestPayBody, tasks: BackgroundTasks, reque
         method = method_labels.get((body.method or "").lower(), (body.method or "Test Payment")[:40])
         update = {"status": "confirmed", "payment_id": f"test_pay_{uuid.uuid4().hex[:12]}",
                   "payment_mode": "test", "payment_method": method,
+                  "pass_id": reg.pass_id or make_pass_id(),
                   "last_error": None, "updated_at": now_iso()}
     else:
         update = {"status": "payment_failed", "last_error": "Payment was declined (simulated)",

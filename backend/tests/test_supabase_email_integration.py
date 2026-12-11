@@ -117,8 +117,11 @@ class TestSupabaseMirror:
         row = asyncio.run(_fetch_row(reg["id"]))
         assert row is not None, "Supabase row missing after registration"
 
-        # Identity
-        assert row.pass_id == reg["pass_id"]
+        # Identity — the public Event Registration ID is issued only on
+        # confirmed payment, so a pending Supabase row holds the PENDING-…
+        # placeholder while the API returns pass_id=None
+        assert row.pass_id and row.pass_id.startswith("PENDING-")
+        assert reg["pass_id"] is None
         assert row.full_name == "TEST Delegate"
         assert row.email == email.lower()
         assert row.mobile == "+919876543210"

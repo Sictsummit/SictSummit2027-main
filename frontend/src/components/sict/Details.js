@@ -13,7 +13,7 @@ import {
   Users,
   Wrench
 } from "lucide-react";
-import { EVENT } from "@/constants/event";
+import { EVENT, SICT_ORG_LOGO } from "@/constants/event";
 
 const reveal = {
   hidden: { opacity: 0, y: 24 },
@@ -159,8 +159,18 @@ export const Details = ({ onRegister }) => (
           className="rounded-2xl border border-[#E3EAF3] bg-white p-6 shadow-[0_14px_40px_-24px_rgba(22,51,110,0.25)] lg:col-span-2"
         >
           <p className="text-[11px] font-bold uppercase tracking-[0.22em] text-slate-500">Organized by</p>
-          <p className="mt-3 text-2xl font-bold leading-tight text-navy-900">{EVENT.organizer}</p>
-          <p className="mt-2 text-sm text-slate-500">{EVENT.state}</p>
+          <div className="mt-3 flex items-center gap-4">
+            <img
+              src={SICT_ORG_LOGO}
+              alt="SICT — Society of Invasive Cardiovascular Technologists"
+              data-testid="sict-org-logo-organizer"
+              className="h-16 w-16 shrink-0 rounded-xl border border-[#E3EAF3] bg-white object-contain sm:h-20 sm:w-20"
+            />
+            <div className="min-w-0">
+              <p className="text-2xl font-bold leading-tight text-navy-900">{EVENT.organizer}</p>
+              <p className="mt-2 text-sm text-slate-500">{EVENT.state}</p>
+            </div>
+          </div>
           <p className="mt-6 text-sm leading-relaxed text-slate-600">
             For registration help, reach the organizing committee directly — every number below is a
             one-tap call.

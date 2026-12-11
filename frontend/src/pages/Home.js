@@ -11,7 +11,7 @@ import { PaymentPage } from "@/components/sict/PaymentPage";
 import { Confirmation } from "@/components/sict/Confirmation";
 import { SICTLogo } from "@/components/sict/brand";
 import { SwooshBottom } from "@/components/sict/motifs";
-import { EVENT } from "@/constants/event";
+import { EVENT, SICT_ORG_LOGO } from "@/constants/event";
 
 export default function Home() {
   useLenis();
@@ -48,9 +48,17 @@ export default function Home() {
         <footer className="relative z-10 border-t border-[#E3EAF3] pb-44 pt-10 sm:pb-52">
           <div className="mx-auto flex max-w-6xl flex-col items-center gap-4 px-4 text-center sm:px-6">
             <SICTLogo className="h-12 w-auto" />
-            <p className="max-w-md text-sm text-slate-500">
-              Organized by the {EVENT.organizer}, {EVENT.state}
-            </p>
+            <div className="flex flex-wrap items-center justify-center gap-3" data-testid="footer-organizer-identity">
+              <img
+                src={SICT_ORG_LOGO}
+                alt="SICT — Society of Invasive Cardiovascular Technologists"
+                data-testid="sict-org-logo-footer"
+                className="h-12 w-12 shrink-0 rounded-lg border border-[#E3EAF3] bg-white object-contain"
+              />
+              <p className="max-w-md text-left text-sm text-slate-500">
+                Organized by the {EVENT.organizer}, {EVENT.state}
+              </p>
+            </div>
             <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-sm">
               {EVENT.contacts.map((c) => (
                 <a

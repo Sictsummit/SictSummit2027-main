@@ -66,7 +66,9 @@ async def upsert_registration(reg, pricing: dict) -> bool:
         ticket_type = ACC_LABELS.get(reg.accommodation or "", "Standard")
         fields = {
             "id": reg.id,
-            "pass_id": reg.pass_id,
+            # Event Registration ID is issued only on confirmed payment; pending
+            # rows carry a unique, self-explanatory placeholder (VARCHAR(32))
+            "pass_id": reg.pass_id or ("PENDING-" + (reg.id or "").replace("-", "")[:23]),
             "full_name": reg.full_name,
             "email": reg.email,
             "mobile": reg.mobile,
@@ -123,5 +125,5 @@ async def upsert_registration(reg, pricing: dict) -> bool:
             await session.commit()
         return True
     except Exception as exc:
-        logger.error("Supabase sync failed for %s: %s", getattr(reg, 'pass_id', '?'), exc)
+        logger.error("Supabase sync failed for %s: %s", getattr(reg, 'pass_id', None) or getattr(reg, 'id', '?'), exc)
         return False

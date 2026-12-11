@@ -60,6 +60,10 @@ export const COUNTRIES = [
 
 export const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
+// SICT organization logo — the professional society (distinct from the
+// SICT National Summit 2027 event logo). Original uploaded asset, unmodified.
+export const SICT_ORG_LOGO = "https://customer-assets-m6fa6gv7.emergentagent.net/job_event-poster-rsvp--2r99in6r/artifacts/240421d29de5e2b2_WhatsApp%20Image%202026-12-11%20at%207.16.55%20AM.jpeg";
+
 // Case-presentation single-select options (stored as presentation_interest).
 // Legacy records may hold "Interested" / "Not Interested" from the earlier
 // yes/no popup — those are kept on the record but are no longer selectable.

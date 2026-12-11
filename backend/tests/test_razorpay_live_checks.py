@@ -88,22 +88,35 @@ def test_checkout_returns_real_razorpay_order_and_crosscheck():
     j = rz.json()
     assert j["amount"] == 590000
     assert j["currency"] == "INR"
-    assert j["receipt"].startswith("SICT27-"), j
+    # the receipt ties the order to the registration internally; the public
+    # Event Registration ID (SICT27-…) is only issued at confirmation
+    assert j["receipt"] and len(j["receipt"]) <= 40, j
 
 
 def test_successful_verify_confirms_registration():
     reg = requests.post(f"{API}/registrations", json=_payload()).json()
     rid = reg["id"]
+    # the Event Registration ID is hidden until payment is confirmed
+    assert reg["pass_id"] is None
     resp = payments.pay(rid, "success")
     assert resp.status_code == 200, resp.text
     data = resp.json()
     assert data["status"] == "confirmed"
     assert data["payment_mode"] == "razorpay"
     assert data["fee_amount"] == 590000
+    # the ID is issued exactly once at confirmation and stays stable
+    assert data["pass_id"] and data["pass_id"].startswith("SICT27-")
     # GET verifies persistence
     g = requests.get(f"{API}/registrations/{rid}").json()
     assert g["status"] == "confirmed"
     assert g["fee_amount"] == 590000
+    assert g["pass_id"] == data["pass_id"]
+    # a repeated verify (retry / refresh / duplicate notification) keeps the same ID
+    resp2 = payments.pay(rid, "success")
+    data2 = resp2.json() if hasattr(resp2, "json") else resp2
+    if data2.get("mode") == "already":  # confirmed checkout returns the stored registration
+        data2 = data2["reg"]
+    assert data2["pass_id"] == data["pass_id"]
 
 
 def test_failed_signature_rejected_no_emails():
@@ -123,9 +136,13 @@ def test_abandoned_checkout_pending_no_emails():
     rid = reg["id"]
     ck = requests.post(f"{API}/registrations/{rid}/checkout").json()
     assert ck["mode"] == "razorpay"
+    # the razorpay checkout response embeds no registration object — the
+    # Event Registration ID cannot leak before payment
+    assert "reg" not in ck
     # never call /verify
     g = requests.get(f"{API}/registrations/{rid}").json()
     assert g["status"] == "pending_payment"
+    assert g["pass_id"] is None
     assert g.get("email_status") in (None, "pending", "")
     assert g.get("admin_email_status") in (None, "pending", "")
 
