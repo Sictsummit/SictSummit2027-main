@@ -85,6 +85,18 @@ export default function Home() {
               <Link to="/privacy" data-testid="footer-privacy-link" className="transition hover:text-skyblue-deep">Privacy Policy</Link>
               <Link to="/cancellation-refund" data-testid="footer-refund-link" className="transition hover:text-skyblue-deep">Cancellation &amp; Refund Policy</Link>
             </div>
+            <p className="mt-4 text-xs text-slate-400" data-testid="footer-credit">
+              Crafted by:{' '}
+              <a
+                data-testid="footer-credit-link"
+                href="https://www.digitalnyne.com"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-semibold text-slate-500 underline underline-offset-2 transition hover:text-skyblue-deep"
+              >
+                Digitalnyne Growth Studio
+              </a>
+            </p>
           </div>
         </footer>
         <SwooshBottom />

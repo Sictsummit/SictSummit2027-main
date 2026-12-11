@@ -186,7 +186,7 @@ export const Details = ({ onRegister }) => (
             viewport={{ once: true, amount: 0.15 }}
             href="mailto:sictsummit@gmail.com"
             data-testid="contact-official-email"
-            className="flex items-center gap-3 rounded-2xl border-2 border-skyblue/50 bg-skyblue/10 p-5 shadow-[0_14px_40px_-20px_rgba(22,110,180,0.5)] transition-transform duration-200 hover:scale-[1.02] sm:col-span-2 lg:col-span-3"
+            className="flex items-center gap-3 rounded-2xl border-2 border-skyblue/50 bg-skyblue/10 p-5 shadow-[0_14px_40px_-20px_rgba(22,110,180,0.5)] transition-transform duration-200 hover:scale-[1.02] sm:col-span-2"
           >
             <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-skyblue/20">
               <Mail className="h-4 w-4 text-skyblue-deep" />
@@ -210,12 +210,12 @@ export const Details = ({ onRegister }) => (
               <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-crimson/10">
                 <Phone className="h-4 w-4 text-crimson" />
               </span>
-              <div className="min-w-0">
-                <p className="truncate text-sm font-bold text-navy-900">{c.name}</p>
+              <div>
+                <p className="text-sm font-bold text-navy-900">{c.name}</p>
                 <a
                   data-testid={`contact-call-btn-${i}`}
                   href={`tel:${c.tel}`}
-                  className="block truncate text-sm font-semibold text-skyblue-deep transition hover:underline"
+                  className="block text-sm font-semibold text-skyblue-deep transition hover:underline"
                 >
                   {c.phone}
                 </a>
