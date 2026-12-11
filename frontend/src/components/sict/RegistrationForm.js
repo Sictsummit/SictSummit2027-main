@@ -568,13 +568,13 @@ const payModeLabel = (cfg) => {
   if (mode === "razorpay")
     return (
       <>
-        <Lock className="h-3.5 w-3.5 text-skyblue-deep" /> Secure checkout by Razorpay — cards, UPI & net banking
+        <Lock className="h-3.5 w-3.5 text-skyblue-deep" /> Secure checkout by Razorpay - cards, UPI & net banking
       </>
     );
   if (mode === "test")
     return (
       <>
-        <ShieldAlert className="h-3.5 w-3.5 text-amber-500" /> Preview test mode — no real payment is taken; Razorpay keys pending
+        <ShieldAlert className="h-3.5 w-3.5 text-amber-500" /> Preview test mode - no real payment is taken; Razorpay keys pending
       </>
     );
   return "All fields are required";

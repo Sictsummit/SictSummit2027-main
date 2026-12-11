@@ -102,7 +102,7 @@ export const Hero = ({ onRegister }) => (
           animate="show"
           className="text-xs font-bold uppercase tracking-[0.22em] text-skyblue-deep sm:text-sm"
         >
-          Society of Invasive Cardiovascular Technologists · Andhra Pradesh, India
+          Society of Invasive Cardiovascular Technologists, Andhra Pradesh, India
         </motion.p>
 
         <h1 className="mt-5 font-sans text-5xl font-black uppercase italic leading-[0.95] tracking-tight sm:text-6xl lg:text-7xl">
@@ -128,7 +128,7 @@ export const Hero = ({ onRegister }) => (
         </motion.div>
 
         <motion.p variants={fade} custom={2} initial="hidden" animate="show" className="mt-6 max-w-xl text-base text-slate-600 sm:text-lg">
-          The national summit of the Society of Invasive Cardiovascular Technologists — three days of
+          The national summit of the Society of Invasive Cardiovascular Technologists - three days of
           learning, live demonstrations and peer exchange.
         </motion.p>
 

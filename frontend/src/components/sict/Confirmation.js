@@ -74,7 +74,7 @@ export const Confirmation = ({ reg, onBack }) => {
     doc.text("SICT NATIONAL SUMMIT 2027", W / 2, 44, { align: "center" });
     doc.setFont("helvetica", "normal");
     doc.setFontSize(11);
-    doc.text("Society of Invasive Cardiovascular Technologists · Fortune Murali Park, Vijayawada", W / 2, 66, { align: "center" });
+    doc.text("Society of Invasive Cardiovascular Technologists, Fortune Murali Park, Vijayawada", W / 2, 66, { align: "center" });
 
     doc.setTextColor(15, 35, 80);
     doc.setFont("helvetica", "bold");
@@ -164,7 +164,7 @@ export const Confirmation = ({ reg, onBack }) => {
           </dl>
 
           <p className="mt-6 flex items-center justify-center gap-2 text-xs font-bold uppercase tracking-[0.18em] text-emerald-600" data-testid="confirmation-payment-status-text">
-            <BadgeCheck className="h-4 w-4" /> Payment verified — your seat is confirmed
+            <BadgeCheck className="h-4 w-4" /> Payment verified - your seat is confirmed
           </p>
 
           {reg.email_status === "sent" && (

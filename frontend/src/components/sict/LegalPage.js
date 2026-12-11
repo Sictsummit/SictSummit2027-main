@@ -74,7 +74,7 @@ export default function LegalPage({ kind }) {
       <main className="mx-auto max-w-3xl px-4 py-10 sm:px-6 sm:py-14">
         <div className="mb-8 flex items-start gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm font-semibold text-amber-700" data-testid="legal-organizer-note">
           <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
-          <p>Draft for gateway review — sections marked “To be confirmed by the organizer” need the organizing committee’s final wording before publishing.</p>
+          <p>Draft for gateway review - sections marked “To be confirmed by the organizer” need the organizing committee’s final wording before publishing.</p>
         </div>
         <div className="space-y-8">
           {page.sections.map((s) => (

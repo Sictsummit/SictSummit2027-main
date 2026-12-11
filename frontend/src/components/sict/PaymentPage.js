@@ -134,7 +134,7 @@ export const PaymentPage = ({ data, onConfirmed, onCancel }) => {
     try {
       const r = await testPay(reg.id, "failure", method);
       setStatus("failed");
-      setError(r.last_error || "Payment wasn't completed. Please try again. Your registration is saved — you can retry with the same registration.");
+      setError(r.last_error || "Payment wasn't completed. Please try again. Your registration is saved - you can retry with the same registration.");
     } catch (e) {
       setStatus("failed");
       setError(friendly(e));
@@ -264,7 +264,7 @@ export const PaymentPage = ({ data, onConfirmed, onCancel }) => {
 
             {status === "pending" && (
               <div role="status" data-testid="payment-status-pending" className="mt-5 flex items-center gap-3 rounded-xl border border-skyblue/40 bg-skyblue/10 p-4 text-sm font-bold text-skyblue-deep">
-                <Loader2 className="h-4 w-4 shrink-0 animate-spin" /> We're verifying your payment — do not close or refresh this window.
+                <Loader2 className="h-4 w-4 shrink-0 animate-spin" /> We're verifying your payment - do not close or refresh this window.
               </div>
             )}
 
@@ -277,7 +277,7 @@ export const PaymentPage = ({ data, onConfirmed, onCancel }) => {
 
             {status === "dismissed" && !error && (
               <div role="status" data-testid="payment-dismissed-note" className="mt-5 flex items-start gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm font-semibold text-amber-700">
-                <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" /> Payment wasn't completed. Please try again. Your registration is saved — resume whenever you are ready.
+                <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" /> Payment wasn't completed. Please try again. Your registration is saved - resume whenever you are ready.
               </div>
             )}
 
@@ -297,7 +297,7 @@ export const PaymentPage = ({ data, onConfirmed, onCancel }) => {
             {payMode === "test" ? (
               <div className="mt-4">
                 <p className="flex items-center justify-center gap-2 text-center text-xs text-slate-500" data-testid="payment-mode-note">
-                  <ShieldAlert className="h-3.5 w-3.5 text-amber-500" /> Preview test mode — no real payment is taken; Razorpay keys pending
+                  <ShieldAlert className="h-3.5 w-3.5 text-amber-500" /> Preview test mode - no real payment is taken; Razorpay keys pending
                 </p>
                 <button
                   type="button"
@@ -311,7 +311,7 @@ export const PaymentPage = ({ data, onConfirmed, onCancel }) => {
               </div>
             ) : (
               <p className="mt-4 flex items-center justify-center gap-2 text-center text-xs text-slate-500">
-                <Lock className="h-3.5 w-3.5 text-skyblue-deep" /> Payments secured by Razorpay — your selected method opens in the secure gateway
+                <Lock className="h-3.5 w-3.5 text-skyblue-deep" /> Payments secured by Razorpay - your selected method opens in the secure gateway
               </p>
             )}
 
@@ -323,7 +323,7 @@ export const PaymentPage = ({ data, onConfirmed, onCancel }) => {
                 disabled={busy}
                 className="mt-3 flex min-h-[48px] w-full items-center justify-center rounded-full border border-skyblue/60 bg-skyblue/10 py-3 text-sm font-extrabold text-skyblue-deep transition hover:bg-skyblue/20"
               >
-                Retry payment — same registration
+                Retry payment - same registration
               </button>
             )}
           </motion.div>

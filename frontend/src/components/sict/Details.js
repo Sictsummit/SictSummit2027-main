@@ -25,7 +25,7 @@ const reveal = {
 };
 
 const INSIDE_ITEMS = [
-  { icon: MonitorPlay, text: "Live cath-lab demonstrations" },
+  { icon: MonitorPlay, text: "Product demonstrations" },
   { icon: Presentation, text: "Faculty sessions & case discussions" },
   { icon: Wrench, text: "Hands-on technique workshops" },
   { icon: Users, text: "Networking with peers & industry" }
@@ -48,7 +48,7 @@ const AUDIENCES = [
     icon: Stethoscope,
     title: "For Cath Lab Technologists",
     description:
-      "Deepen your practice with sessions on the latest devices, techniques and troubleshooting — and swap notes with technologists from hospitals across India."
+      "Deepen your practice with sessions on the latest devices, techniques and troubleshooting - and swap notes with technologists from hospitals across India."
   },
   {
     key: "industry",
@@ -57,7 +57,7 @@ const AUDIENCES = [
     icon: Building2,
     title: "For Industry Partners",
     description:
-      "Engage directly with the cath-lab community — present your technology, meet the people who use it every day and support the summit as an industry partner."
+      "Engage directly with the cath-lab community - present your technology, meet the people who use it every day and support the summit as an industry partner."
   }
 ];
 
@@ -93,7 +93,7 @@ export const Details = ({ onRegister }) => (
           <p className="text-2xl font-bold tracking-tight text-navy-900 sm:text-3xl" data-testid="event-details-dates">
             {EVENT.dates}
           </p>
-          <p className="mt-2 text-sm text-slate-500">Three days · sessions across the full summit</p>
+          <p className="mt-2 text-sm text-slate-500">Expert Talks, Scientific Sessions, Networking & Knowledge Exchange</p>
           <p className="mt-6 text-[11px] font-bold uppercase tracking-[0.22em] text-slate-500">
             What's inside the summit
           </p>
@@ -172,7 +172,7 @@ export const Details = ({ onRegister }) => (
             </div>
           </div>
           <p className="mt-6 text-sm leading-relaxed text-slate-600">
-            For registration help, reach the organizing committee directly — every number below is a
+            For registration help, reach the organizing committee directly - every number below is a
             one-tap call.
           </p>
         </motion.div>

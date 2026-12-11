@@ -22,7 +22,7 @@ logger = logging.getLogger(__name__)
 # and the email status is marked failed — the backend NEVER crashes at import.
 EMAIL_BASE_URL = "https://integrations.emergentagent.com"
 EMAIL_KEY = os.environ.get("EMERGENT_EMAIL_KEY")
-EMAIL_FROM_NAME = os.environ.get("EMAIL_FROM_NAME", "SCIT Summit Organizing Team")
+EMAIL_FROM_NAME = os.environ.get("EMAIL_FROM_NAME", "SICT Summit Organizing Team")
 
 # Organizer's own Resend account (owner-approved option). When RESEND_API_KEY and
 # RESEND_FROM_EMAIL (an address on a domain verified in Resend) are both present,
@@ -35,10 +35,10 @@ RESEND_FROM_ADDRESS = (os.environ.get("RESEND_FROM_EMAIL") or os.environ.get("RE
 # Admin notification recipient (registration details go here after payment)
 ADMIN_EMAIL = os.environ.get("ADMIN_EMAIL", "")
 
-EVENT_NAME = "SCIT Summit"
-EMAIL_SUBJECT = "SCIT Summit – Registration Confirmation"
-SENDER_CONTACT = "scitsummit@gmail.com"
-EVENT_ORGANIZER = "SCIT Summit Organizing Team"
+EVENT_NAME = "SICT Summit"
+EMAIL_SUBJECT = "SICT Summit – Registration Confirmation"
+SENDER_CONTACT = "sictsummit@gmail.com"
+EVENT_ORGANIZER = "SICT Summit Organizing Team"
 EVENT_VENUE = "Fortune Murali Park, Vijayawada"
 EVENT_DATES = "Jan 29 – 31, 2027"
 
