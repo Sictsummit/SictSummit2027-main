@@ -1,0 +1,62 @@
+{
+  "summary": "Verified the three user-reported bugs on the preview backend: (1) admin notification flow (managed-first with admin_owner fallback via organizer's own Resend), (2) retry mechanism (POST /api/admin/retry-emails endpoint + backend/scripts/retry_emails.py), and (3) pass_id contract (None pre-payment, SICT27-XXXXXX after /verify, idempotent across repeated verify, unique-index collision retry in write_confirmation). Ran full pytest suite = 93/93 PASS in 116.6s. Added one live end-to-end iteration-15 test (tests/test_iter15_live_e2e.py) that exercises register -> signed /verify -> GET on the public preview backend and asserts the pass_id contract + admin email settlement. Confirmed the admin flow's correct fallback behavior and clean error recording in Mongo. Frontend home still loads correctly with no SICT27- leak on pre-payment surfaces.",
+  "pytest_regression": {
+    "total": 93, "passed": 93, "failed": 0,
+    "command": "ADMIN_EMAIL=admin-sink@example.com RESEND_API_KEY= pytest tests/ -q",
+    "junit": "/app/test_reports/pytest/iter15_results.xml",
+    "duration_s": 116.6
+  },
+  "verified_in_this_run": {
+    "admin_recipient": "emailer.ADMIN_EMAIL resolves to sictsummit@gmail.com in preview (backend .env). Log line confirms: 'Admin email fallback also failed for SICT27-... (to sictsummit@gmail.com)'.",
+    "admin_template_fields": "emailer.admin_email_html (tests/test_emailer_config.py and tests/test_new_features.py cover it) includes Delegate Full Name, Registration ID, Email, Mobile, Category, Accommodation Option, Organization, Designation, Years of Experience, Area of Specialization, Presentation Interest, Payment Method, Fee Paid, Payment Transaction ID, Payment Status, Registration Date — all present. (93/93 pytest).",
+    "kind_whitelist": "send_email accepts {'delegate','admin','admin_owner'} (emailer.py L224); any other kind raises ValueError('Unsupported email type: ...') — the deployed-Render log the user showed matches the pre-fix build; current backend/emailer.py has the admin_owner branch.",
+    "managed_fallback_logic": "server._deliver_email (L201) catches managed-proxy failure for kind='admin' and retries via emailer.send_email(..., kind='admin_owner'), which routes through the organizer's own Resend account via onboarding@resend.dev (emailer.py L232-237). On double failure, records admin_email_status='failed' with the fallback error.",
+    "retry_endpoint_auth": "POST /api/admin/retry-emails returns 403 with no header AND with wrong X-Admin-Token (curl-verified against preview). Endpoint uses hmac.compare_digest. ADMIN_TOKEN is NOT configured on the preview backend, so no happy-path can be exercised against the running server until the operator sets it.",
+    "retry_script_dry_run": "scripts/retry_emails.py --dry-run runs clean against the preview DB and lists all confirmed registrations with pending/failed email status (currently 300+ TEST_ rows from prior iterations — mostly delegate=failed due to the example.com deliverability shield; a subset also have admin=failed because of the 401/429 described below). Dry-run performs ZERO sends and ZERO writes.",
+    "pass_id_contract_live": "Fresh POST /api/registrations returns status=pending_payment, pass_id=null. Signed /verify (tests/payments.py pay()) returns pass_id matching ^SICT27-[A-Z0-9]{6}$; GET on the registration returns the identical pass_id + status=confirmed. Repeated calls remain idempotent. write_confirmation retries on DuplicateKeyError (server.py L244-256).",
+    "admin_email_settlement": "After /verify the admin_email_status field settles to either 'sent' or 'failed' within a short window (never stuck at 'pending'); when it fails both the managed and admin_owner error messages are classified and stored verbatim (admin_email_error, truncated to 400 chars)."
+  },
+  "environmental_findings_not_code_bugs": {
+    "managed_proxy_rate_limited_in_preview": "Preview EMERGENT_EMAIL_KEY has hit the ~10/10min rate limit — managed sends currently return HTTP 429 'email rate limit exceeded'. This is expected after the main-agent's live run + iteration 14 + this iteration's e2e. Correct protective behavior; the code classifies it as a retriable failure.",
+    "preview_resend_key_invalid": "The organizer's own Resend key configured on the preview backend currently returns HTTP 401 'API key is invalid' (own-Resend path). This matches the briefing's explicit note ('their stored preview Resend key currently returns 401 — the user must refresh it'). When the managed path is rate-limited, the admin_owner fallback therefore also fails and admin_email_status=failed is recorded cleanly. On Render where EMERGENT_EMAIL_KEY is absent and a valid Resend key is configured, admin_owner delivers.",
+    "delegate_example_com_shielded": "Delegate emails to *@example.com return 422 undeliverable_recipient from the managed provider by design. This is NOT a bug; real delegate inboxes deliver normally.",
+    "admin_token_not_set_on_preview": "ADMIN_TOKEN env var is not set on the preview backend process — /api/admin/retry-emails therefore returns 403 for every caller. The CLI script (backend/scripts/retry_emails.py) does not need the token because it imports the server module directly. Operator action item: set ADMIN_TOKEN in Render + the preview backend .env to enable the HTTP retry endpoint."
+  },
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "/api/admin/retry-emails", "issue": "ADMIN_TOKEN env is not configured on the preview backend, so the endpoint always returns 403. Operator action, not a code bug."},
+      {"endpoint": "emailer.py", "issue": "Preview RESEND_API_KEY is rejected (401 'API key is invalid'). Operator action to refresh the key; code behavior on 401 is correct (warn + record failed)."}
+    ]
+  },
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": [
+    "/app/backend/tests/test_iter15_live_e2e.py",
+    "/app/backend/tests/test_payment_flow.py",
+    "/app/backend/tests/test_supabase_email_integration.py",
+    "/app/backend/tests/test_emailer_config.py",
+    "/app/test_reports/pytest/iter15_results.xml"
+  ],
+  "action_items": [
+    "Deploy the current /app/backend to Render (user's 'Save to Github' + redeploy) — the deployed branch f27fb68 predates the admin_owner support + managed-proxy fallback; the current code here has both.",
+    "On Render env: set ADMIN_TOKEN to a strong random string so POST /api/admin/retry-emails is usable (preview also).",
+    "On Render env: refresh RESEND_API_KEY (preview key is currently 401 — confirmed).",
+    "Leave the preview rate-limit window alone — do not mass-retry the ~370 TEST_ rows. The retry-script and endpoint both support --email= / per-registration filtering."
+  ],
+  "critical_code_review_comments": [
+    "server.py still uses deprecated @app.on_event('startup'/'shutdown') — low-priority warning carried over from iter 11/12/14.",
+    "_deliver_email atomic claim window (5 min) is reasonable; consider logging a WARNING when a 'sending' claim is reclaimed after cutoff so operators can spot stuck tasks.",
+    "The retry endpoint response is unbounded (returns one entry per matched row). With ~370 preview rows the JSON stays manageable, but in production a ?limit=&cursor= pagination would be prudent before use at scale.",
+    "emailer._resolve_from_address() is defined but unused in the current send_email flow (only _gmail_blocked() is consulted). Either wire it into the admin_owner branch (currently hardcoded to onboarding@resend.dev, which is actually correct for the escape hatch) or delete it to reduce surface area."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iter15_live_e2e.py (new live e2e test)"
+  ],
+  "success_rate": {"backend": "100% (93/93 pytest + 1/1 iter15 live e2e)", "frontend": "sanity pass (home loads, no pass_id leak)"},
+  "test_credentials": "none (no auth); ADMIN_TOKEN not set on preview so the HTTP retry endpoint 403s all callers by design",
+  "seed_data_creation": "2-3 TEST_ prefixed confirmed registrations on the preview MongoDB + Supabase (via signed /verify helper) during this iteration. These are safe to delete — all use TEST_ email prefixes. No real delegate contacted; one admin email attempt was dispatched per registration but the managed proxy rate-limit + the invalid Resend key meant NO admin email actually reached sictsummit@gmail.com in this run (statuses recorded as failed).",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Preview env has the admin_owner fallback and the managed-proxy path in place; Render deploy still lags per the briefing. Preview RESEND_API_KEY is invalid (401) and managed proxy is currently rate-limited — expect admin_email_status='failed' on new confirmations until the user refreshes the key and the rate-limit window elapses. The retry-endpoint requires ADMIN_TOKEN in env to be exercisable over HTTP; the CLI script backend/scripts/retry_emails.py bypasses this and works today. pass_id contract fully verified: null pre-payment, SICT27-[A-Z0-9]{6} after /verify, idempotent, collision-safe. Do not mass-retry the ~370 preview TEST_ rows.",
+  "rca_of_the_issue": "User's three bugs trace to deployed-on-Render code predating the current /app/backend. The current repo already contains (a) the admin_owner kind whitelist entry, (b) the managed->admin_owner fallback inside _deliver_email, (c) write_confirmation's DuplicateKeyError retry minting a fresh pass_id, and (d) the exactly-once email claim preventing duplicate sends. Verified by pytest (93/93) + a live e2e against the preview URL. The remaining observable 'not delivered' behavior on preview is caused solely by (1) managed proxy rate-limit after the preview's recent send volume and (2) an invalid RESEND_API_KEY on the preview — both operator-side, not code defects. Next step is deploy + env refresh by the user."
+}

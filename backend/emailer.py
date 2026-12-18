@@ -231,10 +231,13 @@ async def send_email(*, to: str, subject: str, html: str, kind: str = "delegate"
         from_addr = RESEND_FROM_ADDRESS.strip()
     elif kind == "admin_owner" and RESEND_API_KEY:
         # the admin-notification escape hatch: force the organizer's own
-        # account via onboarding@resend.dev — Resend delivers it only to the
-        # account owner's inbox (the admin recipient)
+        # account — a verified-domain sender delivers directly, otherwise
+        # onboarding@resend.dev, which Resend delivers only to the account
+        # owner's inbox (the admin recipient)
         via_own = True
-        from_addr = "onboarding@resend.dev"
+        from_addr, _resolve_note = _resolve_from_address()
+        if _resolve_note:
+            logger.warning("Admin notification sender fallback: %s", _resolve_note)
     try:
         if via_own:
             return await _send_via_own(to, subject, html, from_addr)

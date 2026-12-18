@@ -205,15 +205,17 @@ async def _deliver_email(reg: "Registration", kind: str) -> "Registration":
     claim and resolution) is recoverable."""
     f = _EMAIL_FIELDS[kind]
     cutoff = (datetime.now(timezone.utc) - timedelta(minutes=_EMAIL_CLAIM_CUTOFF_MIN)).isoformat()
-    claim = await db.registrations.update_one(
+    claim = await db.registrations.find_one_and_update(
         {"id": reg.id, "$or": [
             {f["status"]: {"$in": ["pending", "failed"]}},
             {f["status"]: "sending", "updated_at": {"$lt": cutoff}},
         ]},
         {"$set": {f["status"]: "sending", "updated_at": now_iso()}},
     )
-    if not claim.modified_count:
+    if not claim:
         return await get_reg(reg.id)  # already sent / being sent by another task — no duplicates
+    if claim.get(f["status"]) == "sending":
+        logger.warning("Reclaiming a stale 'sending' email claim for %s (%s) — a previous send crashed mid-flight; inspect logs around the original attempt", reg.pass_id, kind)
     if kind == "delegate":
         to, subject, html = reg.email, emailer.EMAIL_SUBJECT, emailer.registration_email_html(reg, pricing_for_reg(reg))
     else:
