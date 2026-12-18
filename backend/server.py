@@ -17,6 +17,7 @@ from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, ValidationInfo
 from pymongo import ASCENDING, IndexModel
+from pymongo.errors import DuplicateKeyError
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -238,6 +239,21 @@ async def _deliver_email(reg: "Registration", kind: str) -> "Registration":
             update = {f["status"]: "failed", f["error"]: str(exc)[:400]}
     await db.registrations.update_one({"id": reg.id}, {"$set": {**update, "updated_at": now_iso()}})
     return await get_reg(reg.id)
+
+
+async def write_confirmation(reg_id: str, update: dict) -> None:
+    """Apply the confirmation update with unique-index-safe ID issuance: on the
+    rare pass_id collision, mint a fresh Event Registration ID and retry — the
+    payment is already captured, so this write must never fail."""
+    for attempt in range(3):
+        try:
+            await db.registrations.update_one({"id": reg_id}, {"$set": update})
+            return
+        except DuplicateKeyError:
+            if attempt == 2:
+                raise
+            logger.warning("pass_id collision while confirming %s — minting a fresh ID (attempt %d)", reg_id, attempt + 1)
+            update = {**update, "pass_id": make_pass_id()}
 
 
 async def post_registration_tasks(reg_id: str, send_emails: bool = False) -> None:
@@ -667,10 +683,7 @@ async def verify_payment(reg_id: str, body: VerifyBody, tasks: BackgroundTasks, 
                         "wallet": "Wallet", "emi": "EMI"}.get((payment_state.get("method") or "").lower())
         if method_label:
             update["payment_method"] = method_label
-    await db.registrations.update_one(
-        {"id": reg.id},
-        {"$set": update},
-    )
+    await write_confirmation(reg.id, update)
     return await get_reg(reg_id)
 
 
@@ -701,8 +714,49 @@ async def test_pay(reg_id: str, body: TestPayBody, tasks: BackgroundTasks, reque
     else:
         update = {"status": "payment_failed", "last_error": "Payment was declined (simulated)",
                   "updated_at": now_iso()}
-    await db.registrations.update_one({"id": reg.id}, {"$set": update})
+    await write_confirmation(reg.id, update)
     return await get_reg(reg_id)
+
+
+@api_router.post("/admin/retry-emails")
+async def retry_emails(request: Request, dry_run: bool = False):
+    """Re-deliver the delegate confirmation and/or the admin notification for
+    CONFIRMED registrations whose email status is pending or failed. Unpaid
+    registrations are skipped (their emails are not due until payment is
+    confirmed) and delivered emails are never resent, so no duplicates can be
+    produced. Requires the ADMIN_TOKEN environment variable and a matching
+    X-Admin-Token header; pass ?dry_run=true to list what would be retried."""
+    expected = (os.environ.get("ADMIN_TOKEN") or "").strip()
+    supplied = (request.headers.get("x-admin-token") or "").strip()
+    if not expected or not supplied or not hmac.compare_digest(supplied, expected):
+        raise HTTPException(status_code=403, detail="Admin token required")
+    results, processed = [], 0
+    async for doc in db.registrations.find({"status": "confirmed", "$or": [
+            {"email_status": {"$in": ["pending", "failed"]}},
+            {"admin_email_status": {"$in": ["pending", "failed"]}}]},
+            {"_id": 0}):
+        reg = Registration(**doc)
+        entry = {"id": reg.id, "registration_id": reg.pass_id, "email": reg.email}
+        would = {"delegate": reg.email_status != "sent", "admin": reg.admin_email_status != "sent"}
+        if dry_run:
+            entry.update({"would_retry": would})
+            results.append(entry)
+            continue
+        try:
+            if would["delegate"]:
+                reg = await _deliver_email(reg, "delegate")
+                entry["delegate_status"] = reg.email_status
+            if would["admin"]:
+                reg = await _deliver_email(reg, "admin")
+                entry["admin_status"] = reg.admin_email_status
+            await upsert_registration(reg, pricing_for_reg(reg))
+            entry["mirrored_to_supabase"] = True
+        except Exception as exc:
+            logger.error("Retry failed for %s: %s", reg.id, exc)
+            entry["error"] = str(exc)[:300]
+        results.append(entry)
+        processed += 1
+    return {"dry_run": dry_run, "processed": processed, "results": results}
 
 
 app.include_router(api_router)

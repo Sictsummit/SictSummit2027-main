@@ -210,25 +210,29 @@ async def _send_via_managed(to: str, subject: str, html: str) -> str | None:
 async def send_email(*, to: str, subject: str, html: str, kind: str = "delegate") -> str | None:
     """Transactional send router.
 
-    kind='admin': organizer notification — through the organizer's own Resend
-    account (an address on their verified domain when available, otherwise
-    onboarding@resend.dev, which delivers to the account owner's inbox).
-    kind='delegate': delegate confirmation — through the organizer's own account
-    once its sender domain can reach any recipient; until then the Emergent
-    managed Resend integration (verified platform domain) delivers to everyone.
+    kind='delegate': delegate confirmation — through the organizer's own Resend
+    account when its sender domain can reach any recipient; otherwise the
+    Emergent managed Resend integration (verified platform domain) delivers.
+    kind='admin': organizer notification — same routing; the managed proxy
+    delivers to the admin inbox, and _deliver_email falls back to
+    kind='admin_owner' whenever the managed attempt fails.
+    kind='admin_owner': the admin-notification escape hatch — always through
+    the organizer's own Resend account via onboarding@resend.dev, which Resend
+    delivers only to the account owner's own inbox (the admin recipient).
     """
     _assert_safe_email(subject, html)
+    if kind not in ("delegate", "admin", "admin_owner"):
+        raise ValueError(f"Unsupported email type: {kind}")
     via_own, from_addr = False, None
-    if RESEND_API_KEY and not _gmail_blocked():
+    if RESEND_API_KEY and not _gmail_blocked() and kind != "admin_owner":
         # own-account sends require a sender on a verified domain (non-gmail
-        # RESEND_FROM_ADDRESS); onboarding@resend.dev only reaches the account
-        # owner's inbox, so admin notifications use the managed proxy until the
-        # domain is verified — it delivers to any address (scitsummit@gmail.com).
+        # RESEND_FROM_ADDRESS); a gmail.com address can never be verified
         via_own = True
         from_addr = RESEND_FROM_ADDRESS.strip()
     elif kind == "admin_owner" and RESEND_API_KEY:
-        # fallback: force the organizer's own account via onboarding@resend.dev
-        # — deliverable to the account owner's inbox only
+        # the admin-notification escape hatch: force the organizer's own
+        # account via onboarding@resend.dev — Resend delivers it only to the
+        # account owner's inbox (the admin recipient)
         via_own = True
         from_addr = "onboarding@resend.dev"
     try:
