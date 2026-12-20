@@ -75,6 +75,7 @@ class PresentationRow(Base):
     file_content_type: Mapped[str] = mapped_column(String(100), default="")
     file_size: Mapped[int] = mapped_column(BigInteger, default=0)
     file_gridfs_id: Mapped[str] = mapped_column(String(64), default="")
+    storage_path: Mapped[str] = mapped_column(String(300), default="")
     submission_status: Mapped[str] = mapped_column(String(32), default="submitted")
     mirror_status: Mapped[str] = mapped_column(String(16), default="pending")
     email_status: Mapped[str] = mapped_column(String(16), default="pending")

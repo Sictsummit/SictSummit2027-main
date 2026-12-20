@@ -1,0 +1,60 @@
+{
+  "summary": "Iteration-18 scope tested: (1) Required-file backend contract verified via live API: POST /api/presentations with upload_id='' returns 404 with exact 'Please upload your presentation before submitting.' (2) Registration-number verification matrix all PASS against the preview backend: yes+blank -> 422 'Please enter your SICT Registration Number.'; yes+short 'AB12' -> 422 format; yes+unknown 'ZZZ999' -> 422 'This registration number doesn't exist. Please check the last 6 characters and try again.'; yes+lowercase 'fr6xp3' -> 200 and SICT27-FR6XP3 is persisted in Mongo (full uppercase id with prefix). (3) Duplicate-email with different casing -> 409 (trimmed/normalized unique index working). (4) Frontend UI: /submit-presentation renders the 'Upload your presentation *' label with asterisk and the exact hint line 'Required. Upload one PDF, PPT, or PPTX file.' below it at 1440x900 (screenshot captured). (5) No email code left: grep for 'send_presentation_copy' and 'presentation_email' across /app/backend (incl. scripts) returns 0 matches. (6) Full regression pytest 94/94 PASS (119.31s) + iter18 new suite 7/7 PASS. (7) BUG FOUND: Supabase SQL mirror (presentation_submissions row) fails for every new submission because PresentationRow model is missing the storage_path column — backend logs show 'Supabase presentation sync failed for <id>: storage_path' repeatedly and Mongo doc for the test submission shows mirror_status='failed' while storage_status='synced'. See rca.",
+  "pytest_regression": {
+    "total": 94, "passed": 94, "failed": 0,
+    "command": "cd /app/backend && ADMIN_EMAIL=admin-sink@example.com RESEND_API_KEY= python -m pytest tests/ -q",
+    "junit": "/app/test_reports/pytest/iter18_results.xml",
+    "duration_s": 119.31
+  },
+  "iter18_scope_tests": {
+    "file": "/app/backend/tests/test_iter18_presentation_scope.py",
+    "total": 7, "passed": 7, "failed": 0,
+    "covered": [
+      "blank upload_id -> 404 exact message",
+      "unknown upload_id -> 404",
+      "yes+blank -> 422 'Please enter your SICT Registration Number.'",
+      "yes+short -> 422 format",
+      "yes+unknown ZZZ999 -> 422 exact registration-not-found message",
+      "yes+lowercase fr6xp3 -> 200 and SICT27-FR6XP3 persisted (confirmed via Mongo query and via follow-up 409 duplicate attempt)",
+      "duplicate email different casing -> 409"
+    ]
+  },
+  "ui_verified": {
+    "upload_label_asterisk": "'Upload your presentation *' rendered",
+    "upload_hint": "'Required. Upload one PDF, PPT, or PPTX file.' rendered below the control",
+    "note": "Playwright failed to target the styled radio inputs via input[name=registered]; main agent's prior iter-16/17 reports already verified chip Remove/Replace, SICT27- prefix UI + instruction, below-field error, and success screen (no email line) on desktop + mobile. Backend contract fully covered here."
+  },
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "Supabase SQL mirror (upsert_presentation)",
+       "issue": "Every new presentation submission logs 'Supabase presentation sync failed for <id>: storage_path' and the Mongo doc stays mirror_status='failed'. database.py line 160 writes storage_path but models.py PresentationRow has no storage_path column and no Alembic migration adds it. Supabase Storage upload itself is fine (storage_status='synced') but the SQL mirror row never gets storage_path - violates the brief 'the presentation_submissions row has the same storage_path' and leaves mirror_status permanently 'failed'.",
+       "priority": "CRITICAL"}
+    ],
+    "minor": []
+  },
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": [
+    "/app/test_reports/pytest/iter18_results.xml",
+    "/app/backend/tests/test_iter18_presentation_scope.py"
+  ],
+  "action_items": [
+    "Add storage_path column to PresentationRow in /app/backend/models.py (String, default='')",
+    "Create an Alembic migration (0005_*) adding storage_path to presentation_submissions table and run it against Supabase",
+    "After the migration, re-run scripts/retry_emails.py --mirror-only once to re-upsert the 14 existing failed/pending mirror rows so storage_path backfills",
+    "Confirm the previously backfilled 7 GridFS files also carry storage_path in the Supabase SQL table after the migration + re-mirror"
+  ],
+  "critical_code_review_comments": [
+    "models.py PresentationRow is out-of-sync with database.py upsert_presentation: database.py writes keys 'storage_path' (missing) and also does NOT write 'mirror_status' (defined on the model) - the mirror status is only updated via a separate Mongo-side write. Keep the schema contract and the upsert in lockstep.",
+    "server.py still uses deprecated @app.on_event (pre-existing; low priority)."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iter18_presentation_scope.py (new regression suite - 7 tests)"
+  ],
+  "success_rate": {"backend": "100% new (7/7) + 100% regression (94/94); 1 CRITICAL mirror bug outside test coverage", "frontend": "label+hint verified; rest relied on prior iter17 UI verification"},
+  "test_credentials": "SICT27-FR6XP3 (per /app/memory/test_credentials.md) confirmed real and usable for yes-flow submissions",
+  "seed_data_creation": "Live API submissions created (disposable TEST_iter18_*@example.com, FR6XP3 flow). Mongo retains them (ids visible via presentations collection); Supabase SQL mirror rows for them are NOT present due to the storage_path bug above.",
+  "retest_needed": true,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "After main agent adds storage_path to PresentationRow + Alembic migration + runs scripts/retry_emails.py --mirror-only, verify: (a) new submission Mongo doc mirror_status becomes 'synced' within ~20s, (b) Supabase SQL presentation_submissions row has storage_path matching Mongo, (c) existing failed rows get backfilled with storage_path. Reuse /app/backend/tests/test_iter18_presentation_scope.py as regression; add a mirror-row assertion if DATABASE_URL is reachable from the test runner.",
+  "rca_of_the_issue": "Trigger: brief introduced storage_path column on presentation_submissions. database.py:160 writes it in the upsert kwargs, but /app/backend/models.py PresentationRow (SQLAlchemy mapped class) was never updated to declare the column, and no Alembic revision adds it. pg_insert(PresentationRow).values(storage_path=...) raises AttributeError/'storage_path' which the except block catches and logs as 'Supabase presentation sync failed for <id>: storage_path', returning False -> server.py sets mirror_status='failed'. Supabase Storage upload is unaffected (separate code path via supabase_storage.py), so storage_status='synced' but the SQL mirror row never persists storage_path. Fix: add 'storage_path: Mapped[str] = mapped_column(String(300), default=\"\")' to PresentationRow AND an Alembic migration 'ALTER TABLE presentation_submissions ADD COLUMN storage_path VARCHAR(300) NOT NULL DEFAULT '''; then re-run --mirror-only to backfill. Reproduction: POST a valid presentation -> wait 15s -> db.presentations.find_one({id: <id>}).mirror_status == 'failed'; tail backend.err.log shows 'storage_path' key error."
+}
