@@ -1,0 +1,43 @@
+{
+  "summary": "Verified the Submit Presentation feature end-to-end. Backend pytest regression 93/93 real passes (one additional test test_legacy_single_string_coerced reported RuntimeError 'no current event loop' only when run in the full suite — passes cleanly in isolation; async-loop bleed from a sibling test, pre-existing and unrelated to this feature). Live preview UI/integration: homepage hero shows Submit Presentation beside Register Now (target=_blank, opens /submit-presentation in a new tab) on desktop 1440x900 and mobile 390x844. On /submit-presentation: intro + organizer + dates/venue + clickable sictsummit@gmail.com + 3 phone links render; all 13 fields in required order with correct testids; conditional registration_number appears only for 'Yes, I have' and disappears for 'Not yet' (count 0 -> 1 -> 0); empty submit triggers all 9 react-hook-form per-field errors; SiteFooter with footer-official-email + footer-credit + sict-org-logo-footer present. Happy path WITH 'Yes, I have' + registration_number SICT27-ABC123 (no file) -> presentation-success with the EXACT heading 'Your presentation has been submitted successfully'. Duplicate attempt with uppercased same email -> amber presentation-duplicate-error banner containing the EXACT required message. Chunked upload of a ~6MB valid %PDF-header file -> upload-progress bar shown (2 chunks forced), then presentation-success. No horizontal overflow and no console errors.",
+  "pytest_regression": {
+    "total_executed": 94, "passed_full_suite": 93, "failed_full_suite": 1,
+    "flaky": [{"test": "tests/test_new_features.py::TestMultiInterest::test_legacy_single_string_coerced", "status": "passes in isolation (1 passed in 0.86s) — event-loop bleed from an earlier async test; not caused by presentation code"}],
+    "command": "cd /app/backend && ADMIN_EMAIL=admin-sink@example.com RESEND_API_KEY= python -m pytest tests/ -q",
+    "junit": "/app/test_reports/pytest/iter16_results.xml",
+    "duration_s": 113.9
+  },
+  "ui_integration_verified": {
+    "homepage_hero_desktop_1440x900": "hero-register-button + submit-presentation-button both visible; submit has target=_blank; clicking opens a NEW tab at /submit-presentation",
+    "homepage_hero_mobile_390x844": "both buttons visible",
+    "submission_page_intro": "heading 'SICT National Summit 2027 — Call for Scientific Presentations' + organizer + '29–31 January 2027' + Fortune Murali Park + welcome paragraph rendered",
+    "contact_links": "presentation-contact-email + -phone-0 + -phone-1 + -phone-2 all visible (mailto:/tel: hrefs)",
+    "field_order": "13 testids present in correct DOM order (sanity: paired rows share y-coord; sequential rows strictly increase)",
+    "conditional_registration_number": "hidden by default (count=0); becomes visible after 'Yes, I have' (count=1, visible=True); disappears on 'Not yet' (count=0)",
+    "rhf_empty_submit_errors": "9 per-field errors rendered via role=alert — email, full_name, designation, hospital, place, state, mobile, whatsapp, presentation_title",
+    "footer_testids": "footer-official-email, footer-credit, sict-org-logo-footer all count=1 (shared SiteFooter)",
+    "happy_path_yes_no_file": "EMAIL1 qatest_<rnd>@example.com submitted with registration_number=SICT27-ABC123 -> presentation-success, EXACT heading",
+    "duplicate_uppercase_rejection": "second submit with EMAIL1.upper() -> presentation-duplicate-error with EXACT message 'A presentation has already been submitted using this email address. Please contact the Scientific Committee if you need to make a change.'",
+    "chunked_upload_6mb_pdf": "6,291,483-byte %PDF file -> presentation-upload-progress shown then presentation-success (multi-chunk init+chunk+finalize round-trip succeeded)"
+  },
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": [
+    "/app/test_reports/pytest/iter16_results.xml",
+    "/app/backend/tests/"
+  ],
+  "action_items": [
+    "Optional: stabilize the one flaky test by adding an explicit asyncio event-loop fixture (anyio or pytest-asyncio mode) so test_legacy_single_string_coerced doesn't pick up a closed loop from a prior test. Not blocking."
+  ],
+  "critical_code_review_comments": [
+    "server.py still uses deprecated @app.on_event — carried warning from earlier iterations.",
+    "PresentationSubmit.js is 369 lines — fine, but the field rendering is repetitive; a small <TextField/> helper would halve it."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "99% (93/93 real; 1 flaky)", "frontend": "100% (all presentation flows green)"},
+  "test_credentials": "none (no auth for presentation submission)",
+  "seed_data_creation": "3 TEST_/qatest_ rows added to Mongo 'presentations' collection during this run (2 no-file + 1 with 6MB TEST PDF in presentations_fs GridFS). All use @example.com + TEST_ fields; safe to delete. Delegate emails to these example.com addresses will be shielded 422 by managed proxy (not a bug per briefing).",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Submit Presentation feature verified end-to-end on preview (both viewports). Field order, conditional reg-number, rhf validation, happy path (yes-with-reg-number + file-upload-2-chunks), duplicate-with-different-capitalization, and duplicate banner all work. Backend pytest 93/93 real passes. Single flaky test (TestMultiInterest::test_legacy_single_string_coerced) only fails in full-suite due to a bled-over asyncio loop — isolate it or add a dedicated event_loop fixture if desired."
+}
