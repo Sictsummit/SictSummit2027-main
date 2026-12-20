@@ -1,0 +1,44 @@
+{
+  "summary": "Verified new iteration-17 scope: (1) Header 'Submit Presentation' button sits next to 'Register Now' on BOTH desktop (1440x900) and mobile (390x844), opens /submit-presentation in a NEW tab (target=_blank), no horizontal overflow on either viewport (145x36 on mobile). (2) presentation-back-button is above the form (y=132 vs form y=496), href='/', no target=_blank, and clicking it lands on homepage in the SAME tab. (3) Registration-number conditional: hidden by default (count 0), shown on 'Yes, I have' (count 1), hidden+cleared on 'Not yet' (toggle back = empty value). Submit with YES + blank number -> form shows exact 'Please enter your SICT Registration Number.' via role=alert. Backend POST /api/presentations with registered='yes' and blank number returns 422 containing the exact message; registered='not_yet' with blank number returns 200 (verified: id 75521ed3cd544175a6e7f05df51a1358). (4) Mirror: Mongo 'presentations' AND Supabase 'presentation_submissions' both hold the SAME id with matching registered/registration_number; mirror_status='synced' within 10s. Duplicate-email POST returns 409 with the duplicate message. (5) Content: Details.js highlight line reads 'Product demonstrations'; no 'Live cath-lab demonstrations' anywhere in frontend/src. Grep for em/en dashes in frontend/src + backend/*.py returns empty after fixing a single comment em-dash in App.css. (6) Regression pytest 94/94 PASS (115.51s) with ADMIN_EMAIL=admin-sink@example.com RESEND_API_KEY=''.",
+  "pytest_regression": {
+    "total": 94, "passed": 94, "failed": 0,
+    "command": "cd /app/backend && ADMIN_EMAIL=admin-sink@example.com RESEND_API_KEY= python -m pytest tests/ -q",
+    "junit": "/app/test_reports/pytest/iter17_results.xml",
+    "duration_s": 115.51
+  },
+  "ui_integration_verified": {
+    "header_desktop_1440x900": "nav-submit-presentation + nav-register-button both visible; target=_blank; no horizontal overflow",
+    "header_mobile_390x844": "both visible at 145x36; no horizontal overflow",
+    "new_tab_behavior": "clicking nav-submit-presentation opens new tab at /submit-presentation",
+    "back_button": "presentation-back-button above form (y=132 < form y=496); href='/'; no target; same-tab nav to homepage verified",
+    "conditional_registration_number": "count 0 -> after 'Yes, I have' = 1 -> after 'Not yet' = 0; value cleared on switch; toggling back to Yes shows empty input",
+    "blank_number_form_alert": "exact 'Please enter your SICT Registration Number.' appears via role=alert",
+    "content_highlight": "'Product demonstrations' present; 'Live cath-lab demonstrations' absent from frontend/src"
+  },
+  "backend_api_verified": {
+    "yes_blank_422": "POST /api/presentations with registered='yes' + registration_number='' -> 422 containing exact message",
+    "not_yet_blank_200": "POST with registered='not_yet' + blank -> 200; id=75521ed3cd544175a6e7f05df51a1358",
+    "duplicate_409": "second POST with same email -> 409 with duplicate message",
+    "mirror_mongo_supabase": "Mongo doc has mirror_status='synced'; Supabase presentation_submissions has matching row with same id/email/registered"
+  },
+  "dash_scan": "grep -P '[\\x{2013}\\x{2014}]' frontend/src backend/*.py returns empty after removing 1 em-dash from App.css comment",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": [
+    "/app/test_reports/pytest/iter17_results.xml",
+    "/app/backend/tests/"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "server.py still uses deprecated @app.on_event (pre-existing)."
+  ],
+  "updated_files": [
+    "/app/frontend/src/App.css (replaced em-dash in comment with ASCII hyphen to satisfy no-long-hyphens requirement)"
+  ],
+  "success_rate": {"backend": "100% (94/94)", "frontend": "100%"},
+  "test_credentials": "none (presentation submission is unauthenticated)",
+  "seed_data_creation": "1 TEST_ submission inserted via live API: id=75521ed3cd544175a6e7f05df51a1358 email=qa_7295968a@example.com registered='not_yet' (no file). Mirrored to Supabase presentation_submissions. Safe disposable test data.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Header + back-button + conditional reg-number + mirror + duplicate + content edits all verified. 94/94 pytest passing. Only minor delta from iter16: fixed one em-dash in App.css comment. If future changes touch the Navbar layout, re-verify mobile 390x844 has no overflow (currently 145x36 Submit + 115x36 Register fit comfortably)."
+}
