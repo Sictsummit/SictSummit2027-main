@@ -87,6 +87,7 @@ export default function PresentationSubmit() {
     handleSubmit,
     watch,
     setValue,
+    setError: setFieldError,
     formState: { errors },
   } = useForm({ mode: "onBlur" });
   const stateValue = watch("state");
@@ -116,14 +117,17 @@ export default function PresentationSubmit() {
       return;
     }
     setRegisteredError(null);
+    if (!file) {
+      setFileErr("Please upload your presentation before submitting.");
+      fileRef.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+      return;
+    }
+    setFileErr(null);
     setPhase(file ? "uploading" : "submitting");
     setProgress(0);
     try {
-      let uploadId = "";
-      if (file) {
-        uploadId = await uploadFileInChunks(file, v.email.trim().toLowerCase(), setProgress);
-        setPhase("submitting");
-      }
+      const uploadId = await uploadFileInChunks(file, v.email.trim().toLowerCase(), setProgress);
+      setPhase("submitting");
       const res = await submitPresentation({
         email: v.email.trim().toLowerCase(),
         full_name: v.full_name.trim(),
@@ -134,7 +138,7 @@ export default function PresentationSubmit() {
         mobile: v.mobile,
         whatsapp: v.whatsapp,
         registered,
-        registration_number: registered === "yes" ? (v.registration_number || "").trim() : "",
+        registration_number: registered === "yes" ? (v.registration_number || "").trim().toUpperCase() : "",
         presentation_title: v.presentation_title.trim(),
         remarks: (v.remarks || "").trim(),
         upload_id: uploadId,
@@ -144,10 +148,19 @@ export default function PresentationSubmit() {
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (e) {
       setPhase("idle");
+      const status = e?.response?.status;
       const msg = friendly(e);
-      if (e?.response?.status === 409) setDuplicate(msg);
-      else setError(msg);
-      window.scrollTo({ top: 0, behavior: "smooth" });
+      if (status === 409) {
+        setDuplicate(msg);
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      } else if (msg.includes("registration number")) {
+        // server-side number check: show it below the field, keep everything else
+        setFieldError("registration_number", { type: "server", message: msg });
+        document.querySelector('[data-testid="presentation-input-registration-number"]')?.scrollIntoView({ block: "center", behavior: "smooth" });
+      } else {
+        setError(msg);
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
     }
   };
 
@@ -170,14 +183,11 @@ export default function PresentationSubmit() {
               Your presentation has been submitted successfully
             </h1>
             <p className="mt-3 text-base text-slate-600">
-              A copy of your responses will be emailed to <strong>{result.email}</strong>.
               The Scientific Committee will review your presentation and contact you.
             </p>
             <div className="mx-auto mt-6 max-w-md rounded-xl bg-white p-4 text-left text-sm text-slate-600 shadow-sm">
               <p><strong>Presentation:</strong> {result.presentation_title}</p>
-              {result.file_name && (
-                <p className="mt-1"><strong>File:</strong> {result.file_name} ({(result.file_size / 1024 / 1024).toFixed(2)} MB)</p>
-              )}
+              <p className="mt-1"><strong>Final file:</strong> {result.file_name} ({(result.file_size / 1024 / 1024).toFixed(2)} MB)</p>
             </div>
           </motion.div>
         </main>
@@ -307,8 +317,27 @@ export default function PresentationSubmit() {
                 {registered === "yes" && (
                   <div className="mt-4">
                     <Field label="SICT Registration Number" error={errors.registration_number}>
-                      <input data-testid="presentation-input-registration-number" placeholder="SICT27-XXXXXX" className={inputCls}
-                        {...register("registration_number", { required: "Please enter your SICT Registration Number.", maxLength: { value: 40, message: "Registration number is too long" } })} />
+                      <div className="flex items-stretch">
+                        <span className="flex items-center rounded-l-xl border border-r-0 border-[#E3EAF3] bg-mist px-3 text-sm font-bold text-slate-500 select-none" data-testid="presentation-reg-prefix">SICT27-</span>
+                        <input
+                          data-testid="presentation-input-registration-number"
+                          placeholder="XXXXXX"
+                          maxLength={6}
+                          inputMode="text"
+                          autoCapitalize="characters"
+                          autoComplete="off"
+                          className={`${inputCls} rounded-l-none font-mono uppercase tracking-widest`}
+                          style={{ textTransform: "uppercase" }}
+                          {...register("registration_number", {
+                            required: "Please enter your SICT Registration Number.",
+                            pattern: { value: /^[A-Za-z0-9]{6}$/, message: "Registration number must be exactly 6 letters or numbers." },
+                            setValueAs: (x) => (x || "").toString().trim().toUpperCase(),
+                          })}
+                        />
+                      </div>
+                      <p className="mt-1.5 text-xs text-slate-400" data-testid="presentation-reg-instruction">
+                        Enter only the last 6 characters of your registration number. SICT27- is already included.
+                      </p>
                     </Field>
                   </div>
                 )}
@@ -326,20 +355,31 @@ export default function PresentationSubmit() {
                 </Field>
               </div>
               <div className="mt-5">
-                <Field label="Upload your presentation here" required={false} error={fileErr}>
+                <Field label="Upload your presentation" error={fileErr}>
                   <input
                     ref={fileRef}
                     data-testid="presentation-file-input"
                     type="file"
                     accept=".pdf,.ppt,.pptx"
                     onChange={(e) => pickFile(e.target.files?.[0])}
-                    className="block w-full cursor-pointer rounded-xl border border-[#E3EAF3] bg-mist/60 px-4 py-3 text-sm text-slate-500 file:mr-4 file:cursor-pointer file:rounded-full file:border-0 file:bg-skyblue/10 file:px-4 file:py-2 file:text-sm file:font-bold file:text-skyblue-deep"
+                    className={`block w-full cursor-pointer rounded-xl border bg-mist/60 px-4 py-3 text-sm text-slate-500 file:mr-4 file:cursor-pointer file:rounded-full file:border-0 file:bg-skyblue/10 file:px-4 file:py-2 file:text-sm file:font-bold file:text-skyblue-deep ${fileErr ? "border-crimson" : "border-[#E3EAF3]"}`}
                   />
-                  <p className="mt-1.5 text-xs text-slate-400">One file - PDF, PPT or PPTX, up to 100 MB</p>
+                  <p className="mt-1.5 text-xs text-slate-400">Required. Upload one PDF, PPT, or PPTX file.</p>
                   {file && (
-                    <p className="mt-2 flex items-center gap-2 text-sm font-semibold text-navy-900" data-testid="presentation-file-chip">
-                      <FileText className="h-4 w-4 text-skyblue-deep" /> {file.name} ({(file.size / 1024 / 1024).toFixed(2)} MB)
-                    </p>
+                    <div data-testid="presentation-file-chip" className="mt-2 flex flex-wrap items-center gap-2 rounded-xl border border-[#E3EAF3] bg-mist/40 p-3">
+                      <FileText className="h-4 w-4 shrink-0 text-skyblue-deep" />
+                      <span className="text-sm font-semibold text-navy-900">{file.name} ({(file.size / 1024 / 1024).toFixed(2)} MB)</span>
+                      <span className="ml-auto flex gap-2">
+                        <button type="button" data-testid="presentation-replace-file" onClick={() => fileRef.current?.click()}
+                          className="rounded-full border border-skyblue px-3 py-1 text-xs font-bold text-skyblue-deep transition hover:bg-skyblue/10">
+                          Replace file
+                        </button>
+                        <button type="button" data-testid="presentation-remove-file" onClick={() => { setFile(null); setFileErr(null); if (fileRef.current) fileRef.current.value = ""; }}
+                          className="rounded-full border border-crimson/40 px-3 py-1 text-xs font-bold text-crimson transition hover:bg-crimson/10">
+                          Remove file
+                        </button>
+                      </span>
+                    </div>
                   )}
                 </Field>
               </div>

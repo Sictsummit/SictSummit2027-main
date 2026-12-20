@@ -463,38 +463,3 @@ def admin_email_html(reg, pricing: dict) -> str:
 </body>
 </html>"""
 
-
-def presentation_email_subject(sub: dict) -> str:
-    return f"Presentation received - SICT National Summit 2027 - {escape(sub.get('presentation_title', '')[:80])}"
-
-
-def presentation_email_html(sub: dict) -> str:
-    """Delegate copy of a scientific presentation submission (all responses)."""
-    rows = "".join(
-        f'<tr><td style="padding:8px 12px;border-bottom:1px solid #e2e8f0;color:#475569;font-size:14px">{escape(k)}</td>'
-        f'<td style="padding:8px 12px;border-bottom:1px solid #e2e8f0;color:#0f172a;font-size:14px;font-weight:600">{escape(str(v))}</td></tr>'
-        for k, v in (
-            ("Full Name", sub["full_name"]),
-            ("Email Address", sub["email"]),
-            ("Designation / Role", sub["designation"]),
-            ("Hospital / Institution / Organization", sub["hospital"]),
-            ("Place", sub["place"]),
-            ("State", sub["state"]),
-            ("Mobile Number", sub["mobile"]),
-            ("WhatsApp Number", sub["whatsapp"]),
-            ("Registered for SICT National Summit 2027", "Yes, I have" if sub.get("registered") == "yes" else "Not yet"),
-            ("Registration Number", sub.get("registration_number") or "-"),
-            ("Presentation Title", sub["presentation_title"]),
-            ("Additional Remarks", sub.get("remarks") or "-"),
-            ("Presentation File", (sub.get("file") or {}).get("file_name") or "No file attached"),
-        )
-    )
-    return f"""<html><body style="font-family:Arial,Helvetica,sans-serif;background:#f8fafc;padding:24px;margin:0">
-<p style="color:#0f172a;font-size:15px">Dear {escape(sub['full_name'])},</p>
-<p style="color:#0f172a;font-size:15px">Thank you - your scientific presentation has been received for the <strong>SICT National Summit 2027</strong> (29-31 January 2027, Hotel Fortune Murali Park, Vijayawada, Andhra Pradesh).</p>
-<p style="color:#0f172a;font-size:15px">A copy of your submission is below. The Scientific Committee will review your presentation and contact you. For any change, write to <strong>sictsummit@gmail.com</strong>.</p>
-<table style="border-collapse:collapse;min-width:320px;margin:16px 0;background:#ffffff;border:1px solid #e2e8f0">
-{rows}
-</table>
-<p style="color:#475569;font-size:13px">Society of Invasive Cardiovascular Technologists (SICT)<br>Scientific Committee Secretariat - sictsummit@gmail.com | +91 7729111222 / +91 9666543885 / +91 9885330605</p>
-</body></html>"""

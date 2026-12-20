@@ -14,6 +14,7 @@ from pathlib import Path
 
 from bson import ObjectId
 from dotenv import load_dotenv
+import supabase_storage
 from fastapi import BackgroundTasks, FastAPI, APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from starlette.middleware.cors import CORSMiddleware
@@ -787,7 +788,19 @@ async def retry_emails(request: Request, dry_run: bool = False):
                 presentations_remirrored += 1
         except Exception as exc:
             logger.error("Presentation mirror retry failed for %s: %s", doc.get("id"), exc)
-    return {"dry_run": dry_run, "processed": processed, "presentations_remirrored": presentations_remirrored, "results": results}
+    # re-upload presentation files whose Supabase Storage copy is pending/failed
+    presentations_restored = 0
+    async for doc in db.presentations.find({"$or": [
+            {"storage_status": {"$in": ["pending", "failed"]}},
+            {"storage_status": None}]}, {"_id": 0}):
+        try:
+            await sync_presentation_storage_with_retry(doc["id"])
+            refreshed = await db.presentations.find_one({"id": doc["id"]}, {"storage_status": 1})
+            if refreshed and refreshed.get("storage_status") == "synced":
+                presentations_restored += 1
+        except Exception as exc:
+            logger.error("Presentation storage retry failed for %s: %s", doc.get("id"), exc)
+    return {"dry_run": dry_run, "processed": processed, "presentations_remirrored": presentations_remirrored, "presentations_storage_resynced": presentations_restored, "results": results}
 
 
 # ---------- Scientific presentation submissions ----------
@@ -827,12 +840,10 @@ class Presentation(BaseModel):
     registration_number: str = Field("", max_length=40)
     presentation_title: str = Field(min_length=5, max_length=300)
     remarks: str = Field("", max_length=2000)
-    file: PresentationFile | None = None
-    email_status: str = "pending"
+    file: PresentationFile  # required: the GridFS copy of the presentation
+    storage_path: str = ""  # Supabase Storage object path (private 'presentations' bucket)
+    storage_status: str = "pending"  # pending | synced | failed
     mirror_status: str = "pending"  # Supabase mirror: pending | synced | failed
-    email_error: str | None = None
-    email_provider_id: str | None = None
-    email_sent_at: str | None = None
     created_at: str = Field(default_factory=now_iso)
 
     @field_validator("email", mode="before")
@@ -870,7 +881,7 @@ class PresentationCreate(BaseModel):
     registration_number: str = Field("", max_length=40)
     presentation_title: str = Field(min_length=5, max_length=300)
     remarks: str = Field("", max_length=2000)
-    upload_id: str = ""  # empty = no presentation file attached (optional)
+    upload_id: str  # required: the chunked upload of the presentation file
 
     @field_validator("email", mode="before")
     @classmethod
@@ -891,6 +902,18 @@ class PresentationCreate(BaseModel):
         if v not in ("yes", "not_yet"):
             raise ValueError("must be 'yes' or 'not_yet'")
         return v
+
+    @field_validator("registration_number")
+    @classmethod
+    def registration_number_format(cls, v):
+        """When registered, exactly the last 6 characters of the ID: letters
+        and numbers only, surrounding spaces ignored, letters uppercased."""
+        code = str(v or "").strip().upper()
+        if not code:
+            return v
+        if not re.fullmatch(r"[A-Z0-9]{6}", code):
+            raise ValueError("Registration number must be exactly 6 letters or numbers.")
+        return code
 
     @model_validator(mode="after")
     def registration_number_required_when_registered(self):
@@ -961,34 +984,45 @@ async def mirror_presentation_with_retry(sub_id: str) -> None:
             pass
 
 
-async def send_presentation_copy(sub_id: str) -> None:
-    """Delegate copy of the submission responses; the saved submission always
-    stays intact and the email outcome is recorded separately."""
-    try:
-        doc = await db.presentations.find_one({"id": sub_id}, {"_id": 0})
-        if not doc:
-            return
-        sub = Presentation(**doc)
-        provider_id = await emailer.send_email(
-            to=sub.email,
-            subject=emailer.presentation_email_subject(sub.model_dump()),
-            html=emailer.presentation_email_html(sub.model_dump()),
-            kind="delegate",
-        )
-        await db.presentations.update_one(
-            {"id": sub_id},
-            {"$set": {"email_status": "sent" if provider_id else "failed",
-                      "email_provider_id": provider_id,
-                      "email_error": None if provider_id else "provider returned no id",
-                      "email_sent_at": now_iso()}},
-        )
-    except Exception as exc:
-        logger.error("Presentation copy failed for %s: %s", sub_id, exc)
+async def sync_presentation_storage_with_retry(sub_id: str) -> None:
+    """Copy the GridFS file into the private Supabase Storage 'presentations'
+    bucket so organizers can download it from Supabase - Storage - Files.
+    GridFS stays the source of truth; the same object path is used on every
+    attempt and uploads are upserts, so retries can never duplicate files.
+    The outcome is recorded as storage_status on the submission."""
+    delays = (2, 5, 10)
+    for attempt in range(len(delays) + 1):
+        status = "pending" if attempt < len(delays) else "failed"
         try:
-            await db.presentations.update_one(
-                {"id": sub_id},
-                {"$set": {"email_status": "failed", "email_error": str(exc)[:400], "email_sent_at": now_iso()}},
+            doc = await db.presentations.find_one({"id": sub_id}, {"_id": 0})
+            if not doc:
+                return
+            if not doc.get("file"):
+                # no attachment: nothing to copy - mark the sync terminal
+                if doc.get("storage_status") != "synced":
+                    await db.presentations.update_one({"id": sub_id}, {"$set": {"storage_status": "synced"}})
+                return
+            path = doc.get("storage_path") or supabase_storage.object_path(sub_id, doc["file"]["file_name"])
+            stream = BytesIO()
+            await _presentation_bucket().download_to_stream(ObjectId(doc["file"]["gridfs_id"]), stream)
+            ok = await supabase_storage.upload_object(
+                path, stream.getvalue(),
+                doc["file"].get("content_type") or "application/octet-stream",
             )
+            if ok:
+                await db.presentations.update_one(
+                    {"id": sub_id},
+                    {"$set": {"storage_path": path, "storage_status": "synced"}},
+                )
+                return
+            if attempt < len(delays):
+                await asyncio.sleep(delays[attempt])
+        except Exception as exc:
+            logger.error("Storage sync attempt %d failed for %s: %s", attempt + 1, sub_id, exc)
+            if attempt < len(delays):
+                await asyncio.sleep(delays[attempt])
+        try:
+            await db.presentations.update_one({"id": sub_id}, {"$set": {"storage_status": status}})
         except Exception:
             pass
 
@@ -1054,68 +1088,84 @@ async def presentation_upload_chunk(upload_id: str, index: int, request: Request
 @api_router.post("/presentations")
 async def submit_presentation(body: PresentationCreate, tasks: BackgroundTasks):
     """Finalize a chunked upload and save the submission. One submission per
-    email - enforced by a unique index even when two arrive at the same time."""
-    session = None
-    if body.upload_id:
-        session = await db.presentation_uploads.find_one({"upload_id": body.upload_id})
-        if not session:
-            raise HTTPException(status_code=404, detail="Upload session not found - please upload the file again")
-        if session.get("expired"):
-            raise HTTPException(status_code=410, detail="Upload session expired - please upload the file again")
-        if session.get("email") != body.email:
-            raise HTTPException(status_code=400, detail="Upload session does not belong to this email address")
+    email - enforced by a unique index even when two arrive at the same time.
+    A claimed SICT registration number is verified against the issued
+    registration IDs BEFORE the presentation or its attachment is saved."""
+    session = await db.presentation_uploads.find_one({"upload_id": body.upload_id})
+    if not session:
+        detail = "Please upload your presentation before submitting." if not body.upload_id else "Upload session not found - please upload the file again"
+        raise HTTPException(status_code=404, detail=detail)
+    if session.get("expired"):
+        raise HTTPException(status_code=410, detail="Upload session expired - please upload the file again")
+    if session.get("email") != body.email:
+        raise HTTPException(status_code=400, detail="Upload session does not belong to this email address")
 
-    file_part = None
-    if session:
-        chunk_docs = await db.presentation_chunks.find(
-            {"_id.upload_id": body.upload_id}, {"data": 1, "_id": 1}
-        ).sort("_id.index", 1).to_list(length=5000)
-        if not chunk_docs:
-            raise HTTPException(status_code=400, detail="The presentation file did not upload - please try again")
-        buf = BytesIO(b"".join(c["data"] for c in chunk_docs))
-        size = buf.getbuffer().nbytes
-        if size != session["size"]:
-            return JSONResponse(status_code=400, content={"detail": "The uploaded file was incomplete - please retry the upload"})
-        head = buf.getvalue()[:8]
-        if not _magic_ok(session["file_name"], head):
-            raise HTTPException(status_code=400, detail="The file content does not match a PDF, PPT or PPTX file - please check the file and try again")
-        file_id = await _presentation_bucket().upload_from_stream(
-            session["file_name"], buf,
-            metadata={"content_type": session["content_type"], "email": body.email},
-        )
-        file_part = PresentationFile(file_name=session["file_name"], content_type=session["content_type"],
-                                     size=size, gridfs_id=str(file_id))
+    # verify a claimed registration number against issued Event Registration IDs
+    registration_number = ""
+    if body.registered == "yes":
+        full_id = f"SICT27-{body.registration_number.strip().upper()}"
+        try:
+            issued = await db.registrations.find_one({"pass_id": full_id}, {"_id": 1})
+        except Exception as exc:
+            logger.error("Registration-number check could not reach the database: %s", exc)
+            raise HTTPException(status_code=503, detail="We couldn't verify your registration number right now. Please try again.")
+        if not issued:
+            raise HTTPException(
+                status_code=422,
+                detail="This registration number doesn't exist. Please check the last 6 characters and try again.",
+            )
+        registration_number = full_id
+
+    chunk_docs = await db.presentation_chunks.find(
+        {"_id.upload_id": body.upload_id}, {"data": 1, "_id": 1}
+    ).sort("_id.index", 1).to_list(length=5000)
+    if not chunk_docs:
+        raise HTTPException(status_code=400, detail="The presentation file did not upload - please try again")
+    buf = BytesIO(b"".join(c["data"] for c in chunk_docs))
+    size = buf.getbuffer().nbytes
+    if size != session["size"]:
+        return JSONResponse(status_code=400, content={"detail": "The uploaded file was incomplete - please retry the upload"})
+    head = buf.getvalue()[:8]
+    if not _magic_ok(session["file_name"], head):
+        raise HTTPException(status_code=400, detail="The file content does not match a PDF, PPT or PPTX file - please check the file and try again")
+    file_id = await _presentation_bucket().upload_from_stream(
+        session["file_name"], buf,
+        metadata={"content_type": session["content_type"], "email": body.email},
+    )
+    file_part = PresentationFile(file_name=session["file_name"], content_type=session["content_type"],
+                                 size=size, gridfs_id=str(file_id))
+    sub_id = uuid.uuid4().hex
     sub = Presentation(
+        id=sub_id,
         email=body.email, full_name=body.full_name, designation=body.designation,
         hospital=body.hospital, place=body.place, state=body.state,
         mobile=body.mobile, whatsapp=body.whatsapp, registered=body.registered,
-        registration_number=body.registration_number.strip(),
+        registration_number=registration_number,
         presentation_title=body.presentation_title, remarks=body.remarks.strip(),
         file=file_part,
+        storage_path=supabase_storage.object_path(sub_id, session["file_name"]),
     )
     try:
         await db.presentations.insert_one(sub.model_dump())
     except DuplicateKeyError:
         # keep the original submission intact; the duplicate's file (uploaded
         # moments ago in this same request) is an orphaned buffer, not a record
-        if file_part:
-            try:
-                await _presentation_bucket().delete(ObjectId(file_part.gridfs_id))
-            except Exception:
-                pass
+        try:
+            await _presentation_bucket().delete(ObjectId(file_part.gridfs_id))
+        except Exception:
+            pass
         return JSONResponse(status_code=409, content={"detail": PRESENTATION_DUPLICATE_MESSAGE})
-    if session:
-        await db.presentation_uploads.delete_one({"upload_id": body.upload_id})
-        # transient-buffer GC: these chunk bytes belong to THIS completed upload
-        # (no submission record is touched); the session doc is removed with it
-        await db.presentation_chunks.delete_many({"_id.upload_id": body.upload_id})
-    tasks.add_task(send_presentation_copy, sub.id)
+    await db.presentation_uploads.delete_one({"upload_id": body.upload_id})
+    # transient-buffer GC: these chunk bytes belong to THIS completed upload
+    # (no submission record is touched); the session doc is removed with it
+    await db.presentation_chunks.delete_many({"_id.upload_id": body.upload_id})
+    tasks.add_task(sync_presentation_storage_with_retry, sub.id)
     tasks.add_task(mirror_presentation_with_retry, sub.id)
     return {
         "id": sub.id, "email": sub.email, "full_name": sub.full_name,
         "presentation_title": sub.presentation_title,
-        "file_name": sub.file.file_name if sub.file else None,
-        "file_size": sub.file.size if sub.file else 0,
+        "file_name": sub.file.file_name,
+        "file_size": sub.file.size,
         "created_at": sub.created_at,
         "message": "Your presentation has been submitted successfully",
     }

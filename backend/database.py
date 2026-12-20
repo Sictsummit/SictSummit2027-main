@@ -157,6 +157,7 @@ async def upsert_presentation(sub) -> bool:
             "file_content_type": (f.get("content_type") or "")[:100],
             "file_size": int(f.get("size") or 0),
             "file_gridfs_id": str(f.get("gridfs_id") or ""),
+            "storage_path": sub.get("storage_path") or "",
             "submission_status": sub.get("status") or "submitted",
             "email_status": sub.get("email_status") or "pending",
             "email_error": sub.get("email_error"),

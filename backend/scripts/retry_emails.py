@@ -19,7 +19,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from server import _deliver_email, db, get_reg, pricing_for_reg  # noqa: E402
+from server import _deliver_email, db, get_reg, pricing_for_reg, sync_presentation_storage_with_retry  # noqa: E402
 from database import upsert_registration, upsert_presentation  # noqa: E402
 
 
@@ -69,6 +69,24 @@ async def main(dry_run: bool, email_filter: str | None = None, mirror_only: bool
         except Exception as exc:
             print(f"  mirror retry error for {doc.get('id')}: {str(exc)[:200]}")
     print(f"{len(pending)} presentation submission(s) pending mirror; {synced} synced")
+
+    # re-upload presentation files whose Supabase Storage copy is pending/failed
+    storage_pending = [d async for d in db.presentations.find({"$or": [
+        {"storage_status": {"$in": ["pending", "failed"]}},
+        {"storage_status": None}]}, {"_id": 0})]
+    restored = 0
+    for doc in storage_pending:
+        if dry_run:
+            restored += 1
+            continue
+        try:
+            await sync_presentation_storage_with_retry(doc["id"])
+            check = await db.presentations.find_one({"id": doc["id"]}, {"storage_status": 1})
+            if check and check.get("storage_status") == "synced":
+                restored += 1
+        except Exception as exc:
+            print(f"  storage retry error for {doc.get('id')}: {str(exc)[:200]}")
+    print(f"{len(storage_pending)} presentation file(s) pending Storage copy; {restored} synced")
 
 
 if __name__ == "__main__":
