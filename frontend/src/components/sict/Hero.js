@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { motion, useScroll, useTransform } from "framer-motion";
-import { Calendar, MapPin, Navigation } from "lucide-react";
+import { Calendar, FileText, MapPin, Navigation } from "lucide-react";
 import { EVENT } from "@/constants/event";
 import { ECGLine, StentGlobe } from "./motifs";
 
@@ -160,6 +160,15 @@ export const Hero = ({ onRegister }) => (
           >
             Register Now
           </button>
+          <a
+            data-testid="submit-presentation-button"
+            href="/submit-presentation"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-skyblue px-6 py-4 text-sm font-extrabold text-white shadow-[0_16px_40px_-12px_rgba(30,155,233,0.6)] transition-transform duration-200 hover:scale-[1.04] hover:bg-skyblue-deep active:scale-95"
+          >
+            <FileText className="h-4 w-4 shrink-0" /> Submit Presentation
+          </a>
           <button
             onClick={() => (window.__lenis ? window.__lenis.scrollTo("#details", { offset: -72 }) : document.getElementById("details")?.scrollIntoView({ behavior: "smooth" }))}
             className="rounded-full border border-navy-800/25 px-6 py-4 text-sm font-bold text-navy-800 transition hover:border-skyblue hover:text-skyblue-deep"

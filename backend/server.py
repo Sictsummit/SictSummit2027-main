@@ -9,12 +9,15 @@ import string
 import uuid
 from contextlib import suppress
 from datetime import datetime, timedelta, timezone
+from io import BytesIO
 from pathlib import Path
 
+from bson import ObjectId
 from dotenv import load_dotenv
 from fastapi import BackgroundTasks, FastAPI, APIRouter, HTTPException, Request
+from fastapi.responses import JSONResponse, StreamingResponse
 from starlette.middleware.cors import CORSMiddleware
-from motor.motor_asyncio import AsyncIOMotorClient
+from motor.motor_asyncio import AsyncIOMotorClient, AsyncIOMotorGridFSBucket
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, ValidationInfo
 from pymongo import ASCENDING, IndexModel
 from pymongo.errors import DuplicateKeyError
@@ -25,6 +28,7 @@ load_dotenv(ROOT_DIR / '.env')
 mongo_url = os.environ['MONGO_URL']
 client = AsyncIOMotorClient(mongo_url)
 db = client[os.environ['DB_NAME']]
+presentation_fs = AsyncIOMotorGridFSBucket(db, bucket_name="presentations_fs")
 
 PASS_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
 
@@ -94,6 +98,14 @@ INDEXES: dict[str, list[IndexModel]] = {
     "registrations": [
         IndexModel([("email", ASCENDING)], name="email"),
         IndexModel([("pass_id", ASCENDING)], name="pass_id"),
+    ],
+    "presentations": [
+        IndexModel([("email", ASCENDING)], name="email_unique", unique=True),
+        IndexModel([("created_at", ASCENDING)], name="created_at"),
+    ],
+    "presentation_uploads": [
+        IndexModel([("upload_id", ASCENDING)], name="upload_id", unique=True),
+        IndexModel([("created_at", ASCENDING)], name="created_at"),
     ],
 }
 
@@ -759,6 +771,332 @@ async def retry_emails(request: Request, dry_run: bool = False):
         results.append(entry)
         processed += 1
     return {"dry_run": dry_run, "processed": processed, "results": results}
+
+
+# ---------- Scientific presentation submissions ----------
+
+PRESENTATION_MAX_BYTES = 100 * 1024 * 1024  # 100 MB
+PRESENTATION_CHUNK_MAX = 8 * 1024 * 1024  # per-request chunk guard
+PRESENTATION_MAGIC = {  # (extension, content-type, leading magic bytes)
+    "pdf": b"%PDF-",
+    "pptx": b"PK\x03\x04",
+    "ppt": b"\xd0\xcf\x11\xe0",
+}
+
+PRESENTATION_DUPLICATE_MESSAGE = (
+    "A presentation has already been submitted using this email address. "
+    "Please contact the Scientific Committee if you need to make a change."
+)
+
+
+class PresentationFile(BaseModel):
+    file_name: str = Field(min_length=3, max_length=200)
+    content_type: str = Field(max_length=100)
+    size: int = Field(gt=0, le=PRESENTATION_MAX_BYTES)
+    gridfs_id: str  # GridFS ObjectId as string
+
+
+class Presentation(BaseModel):
+    id: str = Field(default_factory=lambda: uuid.uuid4().hex)
+    email: EmailStr
+    full_name: str = Field(min_length=3, max_length=120)
+    designation: str = Field(min_length=2, max_length=120)
+    hospital: str = Field(min_length=2, max_length=160)
+    place: str = Field(min_length=2, max_length=100)
+    state: str = Field(min_length=1, max_length=100)
+    mobile: str
+    whatsapp: str
+    registered: str  # 'yes' | 'not_yet'
+    registration_number: str = Field("", max_length=40)
+    presentation_title: str = Field(min_length=5, max_length=300)
+    remarks: str = Field("", max_length=2000)
+    file: PresentationFile | None = None
+    email_status: str = "pending"
+    email_error: str | None = None
+    email_provider_id: str | None = None
+    email_sent_at: str | None = None
+    created_at: str = Field(default_factory=now_iso)
+
+    @field_validator("email", mode="before")
+    @classmethod
+    def normalize_email(cls, v):
+        """One submission per address: trim + lowercase before the unique index sees it."""
+        return str(v or "").strip().lower()
+
+    @field_validator("mobile", "whatsapp")
+    @classmethod
+    def ten_digits(cls, v):
+        digits = re.sub(r"\D", "", str(v or ""))
+        if not re.fullmatch(r"\d{10}", digits):
+            raise ValueError("must be exactly 10 digits")
+        return digits
+
+    @field_validator("registered")
+    @classmethod
+    def registered_choice(cls, v):
+        if v not in ("yes", "not_yet"):
+            raise ValueError("must be 'yes' or 'not_yet'")
+        return v
+
+
+class PresentationCreate(BaseModel):
+    email: EmailStr
+    full_name: str = Field(min_length=3, max_length=120)
+    designation: str = Field(min_length=2, max_length=120)
+    hospital: str = Field(min_length=2, max_length=160)
+    place: str = Field(min_length=2, max_length=100)
+    state: str = Field(min_length=1, max_length=100)
+    mobile: str
+    whatsapp: str
+    registered: str
+    registration_number: str = Field("", max_length=40)
+    presentation_title: str = Field(min_length=5, max_length=300)
+    remarks: str = Field("", max_length=2000)
+    upload_id: str = ""  # empty = no presentation file attached (optional)
+
+    @field_validator("email", mode="before")
+    @classmethod
+    def normalize_email(cls, v):
+        return str(v or "").strip().lower()
+
+    @field_validator("mobile", "whatsapp")
+    @classmethod
+    def ten_digits(cls, v):
+        digits = re.sub(r"\D", "", str(v or ""))
+        if not re.fullmatch(r"\d{10}", digits):
+            raise ValueError("must be exactly 10 digits")
+        return digits
+
+    @field_validator("registered")
+    @classmethod
+    def registered_choice(cls, v):
+        if v not in ("yes", "not_yet"):
+            raise ValueError("must be 'yes' or 'not_yet'")
+        return v
+
+
+class PresentationUploadInit(BaseModel):
+    email: EmailStr
+    file_name: str = Field(min_length=3, max_length=200)
+    content_type: str = Field(max_length=100)
+    size: int = Field(gt=0, le=PRESENTATION_MAX_BYTES)
+
+    @field_validator("email", mode="before")
+    @classmethod
+    def normalize_email(cls, v):
+        return str(v or "").strip().lower()
+
+
+def _presentation_file_guard(file_name: str, content_type: str, size: int) -> str | None:
+    """Return an error message when the upload violates the type/size rules."""
+    if size > PRESENTATION_MAX_BYTES:
+        return "The presentation file is larger than 100 MB. Please upload a smaller file."
+    ext = file_name.rsplit(".", 1)[-1].lower() if "." in file_name else ""
+    if ext not in PRESENTATION_MAGIC:
+        return "Only PDF, PPT or PPTX files are accepted."
+    allowed_ct = ("application/pdf", "application/vnd.ms-powerpoint",
+                  "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+                  "application/octet-stream")
+    if content_type and content_type not in allowed_ct:
+        return "Only PDF, PPT or PPTX files are accepted."
+    return None
+
+
+def _magic_ok(file_name: str, head: bytes) -> bool:
+    ext = file_name.rsplit(".", 1)[-1].lower()
+    magic = PRESENTATION_MAGIC.get(ext)
+    return bool(magic) and head.startswith(magic)
+
+
+async def send_presentation_copy(sub_id: str) -> None:
+    """Delegate copy of the submission responses; the saved submission always
+    stays intact and the email outcome is recorded separately."""
+    try:
+        doc = await db.presentations.find_one({"id": sub_id}, {"_id": 0})
+        if not doc:
+            return
+        sub = Presentation(**doc)
+        provider_id = await emailer.send_email(
+            to=sub.email,
+            subject=emailer.presentation_email_subject(sub.model_dump()),
+            html=emailer.presentation_email_html(sub.model_dump()),
+            kind="delegate",
+        )
+        await db.presentations.update_one(
+            {"id": sub_id},
+            {"$set": {"email_status": "sent" if provider_id else "failed",
+                      "email_provider_id": provider_id,
+                      "email_error": None if provider_id else "provider returned no id",
+                      "email_sent_at": now_iso()}},
+        )
+    except Exception as exc:
+        logger.error("Presentation copy failed for %s: %s", sub_id, exc)
+        try:
+            await db.presentations.update_one(
+                {"id": sub_id},
+                {"$set": {"email_status": "failed", "email_error": str(exc)[:400], "email_sent_at": now_iso()}},
+            )
+        except Exception:
+            pass
+
+
+@api_router.post("/presentations/upload/init")
+async def presentation_upload_init(body: PresentationUploadInit):
+    """Start a chunked upload (bypasses proxy body-size limits). The delegate
+    may retry a failed upload without losing the form."""
+    err = _presentation_file_guard(body.file_name, body.content_type, body.size)
+    if err:
+        raise HTTPException(status_code=400, detail=err)
+    upload_id = uuid.uuid4().hex
+    cutoff = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat()
+    # soft-expire abandoned upload sessions (records are never hard-deleted);
+    # expired sessions are refused at finalize and their chunk buffers GC'd
+    await db.presentation_uploads.update_many(
+        {"created_at": {"$lt": cutoff}, "expired": {"$ne": True}},
+        {"$set": {"expired": True}},
+    )
+    await db.presentation_chunks.delete_many({
+        "_id.upload_id": {"$in": [d["upload_id"] for d in await db.presentation_uploads.find(
+            {"expired": True}, {"upload_id": 1}).to_list(200)]},
+    })
+    await db.presentation_uploads.insert_one({
+        "upload_id": upload_id,
+        "email": body.email,
+        "file_name": body.file_name,
+        "content_type": body.content_type,
+        "size": body.size,
+        "received": 0,
+        "created_at": now_iso(),
+    })
+    return {"upload_id": upload_id, "chunk_size": 5 * 1024 * 1024}
+
+
+@api_router.put("/presentations/upload/{upload_id}/chunks/{index}")
+async def presentation_upload_chunk(upload_id: str, index: int, request: Request):
+    if index < 0 or index > 4096:
+        raise HTTPException(status_code=400, detail="Invalid chunk index")
+    data = await request.body()
+    if not data or len(data) > PRESENTATION_CHUNK_MAX:
+        raise HTTPException(status_code=400, detail="Invalid chunk size")
+    session = await db.presentation_uploads.find_one({"upload_id": upload_id})
+    if not session:
+        raise HTTPException(status_code=404, detail="Upload session not found — please start the upload again")
+    if session.get("expired"):
+        raise HTTPException(status_code=410, detail="Upload session expired — please start the upload again")
+    total = session["received"] + len(data) if index not in session.get("indexes", []) else session["received"]
+    indexes = set(session.get("indexes", []))
+    indexes.add(index)
+    await db.presentation_chunks.replace_one(
+        {"_id": {"upload_id": upload_id, "index": index}},
+        {"_id": {"upload_id": upload_id, "index": index}, "data": data},
+        upsert=True,
+    )
+    await db.presentation_uploads.update_one(
+        {"upload_id": upload_id},
+        {"$set": {"received": len(indexes) * PRESENTATION_CHUNK_MAX if len(indexes) * PRESENTATION_CHUNK_MAX <= session["size"] else session["size"], "indexes": sorted(indexes)}},
+    )
+    return {"received_chunks": len(indexes)}
+
+
+@api_router.post("/presentations")
+async def submit_presentation(body: PresentationCreate, tasks: BackgroundTasks):
+    """Finalize a chunked upload and save the submission. One submission per
+    email — enforced by a unique index even when two arrive at the same time."""
+    session = None
+    if body.upload_id:
+        session = await db.presentation_uploads.find_one({"upload_id": body.upload_id})
+        if not session:
+            raise HTTPException(status_code=404, detail="Upload session not found — please upload the file again")
+        if session.get("expired"):
+            raise HTTPException(status_code=410, detail="Upload session expired — please upload the file again")
+        if session.get("email") != body.email:
+            raise HTTPException(status_code=400, detail="Upload session does not belong to this email address")
+
+    file_part = None
+    if session:
+        chunk_docs = await db.presentation_chunks.find(
+            {"_id.upload_id": body.upload_id}, {"data": 1, "_id": 1}
+        ).sort("_id.index", 1).to_list(length=5000)
+        if not chunk_docs:
+            raise HTTPException(status_code=400, detail="The presentation file did not upload — please try again")
+        buf = BytesIO(b"".join(c["data"] for c in chunk_docs))
+        size = buf.getbuffer().nbytes
+        if size != session["size"]:
+            return JSONResponse(status_code=400, content={"detail": "The uploaded file was incomplete — please retry the upload"})
+        head = buf.getvalue()[:8]
+        if not _magic_ok(session["file_name"], head):
+            raise HTTPException(status_code=400, detail="The file content does not match a PDF, PPT or PPTX file — please check the file and try again")
+        file_id = await presentation_fs.upload_from_stream(
+            session["file_name"], buf,
+            metadata={"content_type": session["content_type"], "email": body.email},
+        )
+        file_part = PresentationFile(file_name=session["file_name"], content_type=session["content_type"],
+                                     size=size, gridfs_id=str(file_id))
+    sub = Presentation(
+        email=body.email, full_name=body.full_name, designation=body.designation,
+        hospital=body.hospital, place=body.place, state=body.state,
+        mobile=body.mobile, whatsapp=body.whatsapp, registered=body.registered,
+        registration_number=body.registration_number.strip(),
+        presentation_title=body.presentation_title, remarks=body.remarks.strip(),
+        file=file_part,
+    )
+    try:
+        await db.presentations.insert_one(sub.model_dump())
+    except DuplicateKeyError:
+        # keep the original submission intact; the duplicate's file (uploaded
+        # moments ago in this same request) is an orphaned buffer, not a record
+        if file_part:
+            try:
+                await presentation_fs.delete(ObjectId(file_part.gridfs_id))
+            except Exception:
+                pass
+        return JSONResponse(status_code=409, content={"detail": PRESENTATION_DUPLICATE_MESSAGE})
+    if session:
+        await db.presentation_uploads.delete_one({"upload_id": body.upload_id})
+        # transient-buffer GC: these chunk bytes belong to THIS completed upload
+        # (no submission record is touched); the session doc is removed with it
+        await db.presentation_chunks.delete_many({"_id.upload_id": body.upload_id})
+    tasks.add_task(send_presentation_copy, sub.id)
+    return {
+        "id": sub.id, "email": sub.email, "full_name": sub.full_name,
+        "presentation_title": sub.presentation_title,
+        "file_name": sub.file.file_name if sub.file else None,
+        "file_size": sub.file.size if sub.file else 0,
+        "created_at": sub.created_at,
+        "message": "Your presentation has been submitted successfully",
+    }
+
+
+@api_router.get("/admin/presentations")
+async def admin_list_presentations(request: Request):
+    expected = (os.environ.get("ADMIN_TOKEN") or "").strip()
+    supplied = (request.headers.get("x-admin-token") or "").strip()
+    if not expected or not supplied or not hmac.compare_digest(supplied, expected):
+        raise HTTPException(status_code=403, detail="Admin token required")
+    docs = await db.presentations.find({}, {"_id": 0, "email_error": 0, "email_provider_id": 0}).sort("created_at", -1).to_list(500)
+    return {"count": len(docs), "presentations": docs}
+
+
+@api_router.get("/admin/presentations/{sub_id}/file")
+async def admin_download_presentation(sub_id: str, request: Request):
+    expected = (os.environ.get("ADMIN_TOKEN") or "").strip()
+    supplied = (request.headers.get("x-admin-token") or "").strip()
+    if not expected or not supplied or not hmac.compare_digest(supplied, expected):
+        raise HTTPException(status_code=403, detail="Admin token required")
+    doc = await db.presentations.find_one({"id": sub_id})
+    if not doc:
+        raise HTTPException(status_code=404, detail="Presentation not found")
+    f = Presentation(**doc).file
+    if not f:
+        raise HTTPException(status_code=404, detail="No presentation file was attached to this submission")
+    stream = BytesIO()
+    await presentation_fs.download_to_stream(ObjectId(f.gridfs_id), stream)
+    stream.seek(0)
+    return StreamingResponse(
+        stream,
+        media_type=f.content_type or "application/octet-stream",
+        headers={"Content-Disposition": f'attachment; filename="{f.file_name}"'},
+    )
 
 
 app.include_router(api_router)

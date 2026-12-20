@@ -19,3 +19,17 @@ export const verifyPayment = (id, body) =>
 
 export const testPay = (id, outcome, method = null) =>
   api.post(`/registrations/${id}/test-pay`, { outcome, method }).then((r) => r.data);
+
+export const initPresentationUpload = (data) =>
+  api.post("/presentations/upload/init", data).then((r) => r.data);
+
+export const uploadPresentationChunk = (uploadId, index, blob) =>
+  api
+    .put(`/presentations/upload/${uploadId}/chunks/${index}`, blob, {
+      headers: { "Content-Type": "application/octet-stream" },
+      timeout: 120000,
+    })
+    .then((r) => r.data);
+
+export const submitPresentation = (data) =>
+  api.post("/presentations", data).then((r) => r.data);
