@@ -114,7 +114,7 @@ class TestStudentFullFlow:
         assert ck["amount"] == 236000
         assert ck["breakdown"]["base"] == 200000
         assert ck["breakdown"]["tax_amount"] == 36000
-        # Pay success (gateway-aware helper — real Razorpay test order when keys are set)
+        # Pay success (gateway-aware helper - real Razorpay test order when keys are set)
         pay = payments.pay(r['id'], "success", "upi")
         assert pay.status_code == 200
         confirmed = pay.json()
@@ -149,7 +149,7 @@ class TestDuplicate:
         assert orig["fee_amount"] == 236000
 
     def test_laya_record_consistency(self):
-        # The customer case record — should be unchanged
+        # The customer case record - should be unchanged
         p = _payload("Spouse", "without_accommodation", email="layapolavarapu121@gmail.com")
         r = requests.post(f"{API}/registrations", json=p).json()
         if r.get("already_confirmed"):
@@ -164,7 +164,7 @@ class TestFailureRetry:
     def test_failure_then_retry(self):
         p = _payload("Cardiovascular Technologist", "without_accommodation")
         r = requests.post(f"{API}/registrations", json=p).json()
-        # A declined/dismissed payment never verifies — the callback is rejected
+        # A declined/dismissed payment never verifies - the callback is rejected
         # server-side and the registration stays pending_payment (retryable)
         fail = payments.pay(r['id'], "failure")
         assert fail.status_code == 400

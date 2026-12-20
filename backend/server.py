@@ -18,7 +18,7 @@ from fastapi import BackgroundTasks, FastAPI, APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient, AsyncIOMotorGridFSBucket
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, ValidationInfo
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator, ValidationInfo
 from pymongo import ASCENDING, IndexModel
 from pymongo.errors import DuplicateKeyError
 
@@ -28,7 +28,12 @@ load_dotenv(ROOT_DIR / '.env')
 mongo_url = os.environ['MONGO_URL']
 client = AsyncIOMotorClient(mongo_url)
 db = client[os.environ['DB_NAME']]
-presentation_fs = AsyncIOMotorGridFSBucket(db, bucket_name="presentations_fs")
+
+
+def _presentation_bucket() -> AsyncIOMotorGridFSBucket:
+    """Build per call: motor pins the IO loop at construction, so a module-level
+    bucket would bind the wrong loop in scripts/tools that import this module."""
+    return AsyncIOMotorGridFSBucket(db, bucket_name="presentations_fs")
 
 PASS_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
 
@@ -36,7 +41,7 @@ import emailer
 from database import upsert_registration
 
 # ---------------------------------------------------------------------------
-# Pricing configuration — organizer-adjustable
+# Pricing configuration - organizer-adjustable
 # GST/IGST rate confirmed at 18% (override via GST_RATE env).
 # ---------------------------------------------------------------------------
 INR, USD = "INR", "USD"
@@ -57,13 +62,13 @@ def _standard_pricing() -> list:
 FEE_RULES = {
     "Cardiovascular Technologist": _standard_pricing(),
     "Spouse": _standard_pricing(),
-    # Student: both options (organizer-confirmed) —
+    # Student: both options (organizer-confirmed) -
     # Without ₹2,000 + 18% GST = ₹2,360 · With ₹8,000 + 18% GST = ₹9,440
     "Student-Cardiovascular Technology": [
         {"id": "without_accommodation", "label": "Without Accommodation", "amount": 200000, "currency": INR, "enabled": True},
         {"id": "with_accommodation", "label": "With Accommodation", "amount": 800000, "currency": INR, "enabled": True},
     ],
-    # International Delegate: USD 236 (with) / USD 177 (without), inclusive of 18% IGST —
+    # International Delegate: USD 236 (with) / USD 177 (without), inclusive of 18% IGST -
     # orders are created server-side in USD; public origins stay blocked by the
     # payments gate until live keys + merchant international activation
     "International Delegate": [
@@ -76,7 +81,7 @@ FEE_RULES = {
         {"id": "without_accommodation", "label": "Without Accommodation", "amount": None, "currency": None, "enabled": False,
          "reason": "Online payment is not available for this selection yet."},
     ],
-    # New categories (2026-12): same confirmed pricing as CVT/Spouse —
+    # New categories (2026-12): same confirmed pricing as CVT/Spouse -
     # With ₹8,000 + 18% GST = ₹9,440 · Without ₹5,000 + 18% GST = ₹5,900
     "Doctor": _standard_pricing(),
     "Nurse": _standard_pricing(),
@@ -225,9 +230,9 @@ async def _deliver_email(reg: "Registration", kind: str) -> "Registration":
         {"$set": {f["status"]: "sending", "updated_at": now_iso()}},
     )
     if not claim:
-        return await get_reg(reg.id)  # already sent / being sent by another task — no duplicates
+        return await get_reg(reg.id)  # already sent / being sent by another task - no duplicates
     if claim.get(f["status"]) == "sending":
-        logger.warning("Reclaiming a stale 'sending' email claim for %s (%s) — a previous send crashed mid-flight; inspect logs around the original attempt", reg.pass_id, kind)
+        logger.warning("Reclaiming a stale 'sending' email claim for %s (%s) - a previous send crashed mid-flight; inspect logs around the original attempt", reg.pass_id, kind)
     if kind == "delegate":
         to, subject, html = reg.email, emailer.EMAIL_SUBJECT, emailer.registration_email_html(reg, pricing_for_reg(reg))
     else:
@@ -240,9 +245,9 @@ async def _deliver_email(reg: "Registration", kind: str) -> "Registration":
             # the managed proxy's deliverability shield can block the admin
             # inbox (e.g. scitsummit@gmail.com is flagged as a probable typo);
             # fall back to the organizer's own Resend account (owner inbox) so
-            # notifications never stop — a verified sictians.com sender makes
+            # notifications never stop - a verified sictians.com sender makes
             # the primary path deliver directly.
-            logger.warning("Admin notification via managed path failed (%s) — falling back to the organizer's own Resend account.", str(exc)[:160])
+            logger.warning("Admin notification via managed path failed (%s) - falling back to the organizer's own Resend account.", str(exc)[:160])
             try:
                 update[f["provider_id"]] = await emailer.send_email(to=to, subject=subject, html=html, kind="admin_owner")
             except Exception as exc2:
@@ -257,7 +262,7 @@ async def _deliver_email(reg: "Registration", kind: str) -> "Registration":
 
 async def write_confirmation(reg_id: str, update: dict) -> None:
     """Apply the confirmation update with unique-index-safe ID issuance: on the
-    rare pass_id collision, mint a fresh Event Registration ID and retry — the
+    rare pass_id collision, mint a fresh Event Registration ID and retry - the
     payment is already captured, so this write must never fail."""
     for attempt in range(3):
         try:
@@ -266,7 +271,7 @@ async def write_confirmation(reg_id: str, update: dict) -> None:
         except DuplicateKeyError:
             if attempt == 2:
                 raise
-            logger.warning("pass_id collision while confirming %s — minting a fresh ID (attempt %d)", reg_id, attempt + 1)
+            logger.warning("pass_id collision while confirming %s - minting a fresh ID (attempt %d)", reg_id, attempt + 1)
             update = {**update, "pass_id": make_pass_id()}
 
 
@@ -294,7 +299,7 @@ class Registration(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    pass_id: str | None = Field(default=None)  # the public Event Registration ID — issued only on confirmed payment
+    pass_id: str | None = Field(default=None)  # the public Event Registration ID - issued only on confirmed payment
     full_name: str = ""
     hospital: str = ""
     designation: str = ""
@@ -333,7 +338,7 @@ class Registration(BaseModel):
     @field_validator('area_of_interest', mode='before')
     @classmethod
     def coerce_interests(cls, v):
-        """Legacy records hold a single interest string — coerce to a list."""
+        """Legacy records hold a single interest string - coerce to a list."""
         if v is None:
             return []
         if isinstance(v, str):
@@ -441,7 +446,7 @@ async def root():
 
 PUBLIC_BLOCK_NOTICE = "Online payments will open soon."
 # Origins (production site) where payment-order creation stays blocked until
-# live checkout is enabled — set PUBLIC_PAYMENTS_BLOCKED_ORIGINS on the backend.
+# live checkout is enabled - set PUBLIC_PAYMENTS_BLOCKED_ORIGINS on the backend.
 PUBLIC_PAYMENT_BLOCKED_ORIGINS = {
     o.strip().rstrip('/') for o in os.environ.get('PUBLIC_PAYMENTS_BLOCKED_ORIGINS', '').split(',') if o.strip()
 }
@@ -468,7 +473,7 @@ async def event_config(request: Request):
         "name": "SICT National Summit 2027",
         "organizer": "Society of Invasive Cardiovascular Technologists (SICT)",
         "location": "Andhra Pradesh, India",
-        "dates": "Jan 29 – 31, 2027",
+        "dates": "Jan 29 - 31, 2027",
         "venue": "Fortune Murali Park, Vijayawada",
         "currency": INR,
         "payment_mode": payment_mode(),
@@ -535,7 +540,7 @@ async def create_registration(payload: RegistrationCreate, tasks: BackgroundTask
 
         reg.already_confirmed = True
         # a different category/accommodation on an already-paid email is a new registration attempt,
-        # not an update — flag it so the UI shows a clear notice instead of the existing confirmation
+        # not an update - flag it so the UI shows a clear notice instead of the existing confirmation
         sel_options = options_for(payload.category) or []
         sel_acc = payload.accommodation if payload.accommodation in [o["id"] for o in sel_options] else None
         reg.different_selection = payload.category != reg.category or sel_acc != reg.accommodation
@@ -603,7 +608,7 @@ async def create_checkout(reg_id: str, tasks: BackgroundTasks, request: Request)
             logger.warning("Razorpay order creation failed for %s (%s): %s", reg.pass_id, breakdown["currency"], exc)
             return {
                 "mode": "disabled", "reg": reg,
-                "reason": ("USD checkout is temporarily unavailable — international payments are not yet "
+                "reason": ("USD checkout is temporarily unavailable - international payments are not yet "
                            "enabled on the merchant account. Your selection stays in USD."
                            if breakdown["currency"] == USD else
                            "The payment gateway is temporarily unavailable. Please try again in a moment."),
@@ -653,7 +658,7 @@ async def verify_payment(reg_id: str, body: VerifyBody, tasks: BackgroundTasks, 
     try:
         order = None
         # transient gateway hiccups (rate limits, momentary 5xx) must not fail a
-        # legitimate payment — retry the fetch with a short backoff first
+        # legitimate payment - retry the fetch with a short backoff first
         for attempt in range(3):
             try:
                 order = rc.order.fetch(body.razorpay_order_id)
@@ -685,7 +690,7 @@ async def verify_payment(reg_id: str, body: VerifyBody, tasks: BackgroundTasks, 
     payment_state = None
     with suppress(Exception):
         # fetch the payment to confirm capture + order ownership; unresolvable
-        # ids (test-mode simulations) leave payment_state None — the signature +
+        # ids (test-mode simulations) leave payment_state None - the signature +
         # order amount/currency checks above remain the gate
         payment_state = rc.payment.fetch(body.razorpay_payment_id)
     if payment_state is not None:
@@ -770,7 +775,19 @@ async def retry_emails(request: Request, dry_run: bool = False):
             entry["error"] = str(exc)[:300]
         results.append(entry)
         processed += 1
-    return {"dry_run": dry_run, "processed": processed, "results": results}
+    # re-mirror presentation submissions whose Supabase write is pending/failed
+    from database import upsert_presentation
+    presentations_remirrored = 0
+    async for doc in db.presentations.find({"$or": [
+            {"mirror_status": {"$in": ["pending", "failed"]}},
+            {"mirror_status": None}]}, {"_id": 0}):
+        try:
+            if await upsert_presentation(doc):
+                await db.presentations.update_one({"id": doc["id"]}, {"$set": {"mirror_status": "synced"}})
+                presentations_remirrored += 1
+        except Exception as exc:
+            logger.error("Presentation mirror retry failed for %s: %s", doc.get("id"), exc)
+    return {"dry_run": dry_run, "processed": processed, "presentations_remirrored": presentations_remirrored, "results": results}
 
 
 # ---------- Scientific presentation submissions ----------
@@ -812,6 +829,7 @@ class Presentation(BaseModel):
     remarks: str = Field("", max_length=2000)
     file: PresentationFile | None = None
     email_status: str = "pending"
+    mirror_status: str = "pending"  # Supabase mirror: pending | synced | failed
     email_error: str | None = None
     email_provider_id: str | None = None
     email_sent_at: str | None = None
@@ -874,6 +892,12 @@ class PresentationCreate(BaseModel):
             raise ValueError("must be 'yes' or 'not_yet'")
         return v
 
+    @model_validator(mode="after")
+    def registration_number_required_when_registered(self):
+        if self.registered == "yes" and not (self.registration_number or "").strip():
+            raise ValueError("Please enter your SICT Registration Number.")
+        return self
+
 
 class PresentationUploadInit(BaseModel):
     email: EmailStr
@@ -906,6 +930,35 @@ def _magic_ok(file_name: str, head: bytes) -> bool:
     ext = file_name.rsplit(".", 1)[-1].lower()
     magic = PRESENTATION_MAGIC.get(ext)
     return bool(magic) and head.startswith(magic)
+
+
+async def mirror_presentation_with_retry(sub_id: str) -> None:
+    """Mirror the submission to Supabase (upsert by ID - retries can never
+    duplicate rows). Retries with backoff so a transient Supabase outage never
+    makes the delegate resubmit; the outcome is recorded as mirror_status."""
+    from database import upsert_presentation
+    delays = (2, 5, 10)
+    for attempt in range(len(delays) + 1):
+        try:
+            doc = await db.presentations.find_one({"id": sub_id}, {"_id": 0})
+            if not doc:
+                return
+            ok = await upsert_presentation(doc)
+            if ok:
+                await db.presentations.update_one({"id": sub_id}, {"$set": {"mirror_status": "synced"}})
+                return
+            status = "pending" if attempt < len(delays) else "failed"
+            if attempt < len(delays):
+                await asyncio.sleep(delays[attempt])
+        except Exception as exc:
+            logger.error("Presentation mirror attempt %d failed for %s: %s", attempt + 1, sub_id, exc)
+            status = "pending" if attempt < len(delays) else "failed"
+            if attempt < len(delays):
+                await asyncio.sleep(delays[attempt])
+        try:
+            await db.presentations.update_one({"id": sub_id}, {"$set": {"mirror_status": status}})
+        except Exception:
+            pass
 
 
 async def send_presentation_copy(sub_id: str) -> None:
@@ -980,9 +1033,9 @@ async def presentation_upload_chunk(upload_id: str, index: int, request: Request
         raise HTTPException(status_code=400, detail="Invalid chunk size")
     session = await db.presentation_uploads.find_one({"upload_id": upload_id})
     if not session:
-        raise HTTPException(status_code=404, detail="Upload session not found — please start the upload again")
+        raise HTTPException(status_code=404, detail="Upload session not found - please start the upload again")
     if session.get("expired"):
-        raise HTTPException(status_code=410, detail="Upload session expired — please start the upload again")
+        raise HTTPException(status_code=410, detail="Upload session expired - please start the upload again")
     total = session["received"] + len(data) if index not in session.get("indexes", []) else session["received"]
     indexes = set(session.get("indexes", []))
     indexes.add(index)
@@ -1001,14 +1054,14 @@ async def presentation_upload_chunk(upload_id: str, index: int, request: Request
 @api_router.post("/presentations")
 async def submit_presentation(body: PresentationCreate, tasks: BackgroundTasks):
     """Finalize a chunked upload and save the submission. One submission per
-    email — enforced by a unique index even when two arrive at the same time."""
+    email - enforced by a unique index even when two arrive at the same time."""
     session = None
     if body.upload_id:
         session = await db.presentation_uploads.find_one({"upload_id": body.upload_id})
         if not session:
-            raise HTTPException(status_code=404, detail="Upload session not found — please upload the file again")
+            raise HTTPException(status_code=404, detail="Upload session not found - please upload the file again")
         if session.get("expired"):
-            raise HTTPException(status_code=410, detail="Upload session expired — please upload the file again")
+            raise HTTPException(status_code=410, detail="Upload session expired - please upload the file again")
         if session.get("email") != body.email:
             raise HTTPException(status_code=400, detail="Upload session does not belong to this email address")
 
@@ -1018,15 +1071,15 @@ async def submit_presentation(body: PresentationCreate, tasks: BackgroundTasks):
             {"_id.upload_id": body.upload_id}, {"data": 1, "_id": 1}
         ).sort("_id.index", 1).to_list(length=5000)
         if not chunk_docs:
-            raise HTTPException(status_code=400, detail="The presentation file did not upload — please try again")
+            raise HTTPException(status_code=400, detail="The presentation file did not upload - please try again")
         buf = BytesIO(b"".join(c["data"] for c in chunk_docs))
         size = buf.getbuffer().nbytes
         if size != session["size"]:
-            return JSONResponse(status_code=400, content={"detail": "The uploaded file was incomplete — please retry the upload"})
+            return JSONResponse(status_code=400, content={"detail": "The uploaded file was incomplete - please retry the upload"})
         head = buf.getvalue()[:8]
         if not _magic_ok(session["file_name"], head):
-            raise HTTPException(status_code=400, detail="The file content does not match a PDF, PPT or PPTX file — please check the file and try again")
-        file_id = await presentation_fs.upload_from_stream(
+            raise HTTPException(status_code=400, detail="The file content does not match a PDF, PPT or PPTX file - please check the file and try again")
+        file_id = await _presentation_bucket().upload_from_stream(
             session["file_name"], buf,
             metadata={"content_type": session["content_type"], "email": body.email},
         )
@@ -1047,7 +1100,7 @@ async def submit_presentation(body: PresentationCreate, tasks: BackgroundTasks):
         # moments ago in this same request) is an orphaned buffer, not a record
         if file_part:
             try:
-                await presentation_fs.delete(ObjectId(file_part.gridfs_id))
+                await _presentation_bucket().delete(ObjectId(file_part.gridfs_id))
             except Exception:
                 pass
         return JSONResponse(status_code=409, content={"detail": PRESENTATION_DUPLICATE_MESSAGE})
@@ -1057,6 +1110,7 @@ async def submit_presentation(body: PresentationCreate, tasks: BackgroundTasks):
         # (no submission record is touched); the session doc is removed with it
         await db.presentation_chunks.delete_many({"_id.upload_id": body.upload_id})
     tasks.add_task(send_presentation_copy, sub.id)
+    tasks.add_task(mirror_presentation_with_retry, sub.id)
     return {
         "id": sub.id, "email": sub.email, "full_name": sub.full_name,
         "presentation_title": sub.presentation_title,
@@ -1090,7 +1144,7 @@ async def admin_download_presentation(sub_id: str, request: Request):
     if not f:
         raise HTTPException(status_code=404, detail="No presentation file was attached to this submission")
     stream = BytesIO()
-    await presentation_fs.download_to_stream(ObjectId(f.gridfs_id), stream)
+    await _presentation_bucket().download_to_stream(ObjectId(f.gridfs_id), stream)
     stream.seek(0)
     return StreamingResponse(
         stream,

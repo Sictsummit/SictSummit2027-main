@@ -13,7 +13,7 @@ export const SiteFooter = () => (
         <div className="flex flex-wrap items-center justify-center gap-3" data-testid="footer-organizer-identity">
           <img
             src={SICT_ORG_LOGO}
-            alt="SICT — Society of Invasive Cardiovascular Technologists"
+            alt="SICT - Society of Invasive Cardiovascular Technologists"
             data-testid="sict-org-logo-footer"
             className="h-12 w-12 shrink-0 rounded-lg border border-[#E3EAF3] bg-white object-contain"
           />

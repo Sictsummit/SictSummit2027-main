@@ -128,7 +128,7 @@ export const Hero = ({ onRegister }) => (
         </motion.div>
 
         <motion.p variants={fade} custom={2} initial="hidden" animate="show" className="mt-6 max-w-xl text-base text-slate-600 sm:text-lg">
-          The national summit of the Society of Invasive Cardiovascular Technologists — three days of
+          The national summit of the Society of Invasive Cardiovascular Technologists - three days of
           learning, live demonstrations and peer exchange.
         </motion.p>
 

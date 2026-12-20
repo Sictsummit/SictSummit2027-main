@@ -15,7 +15,7 @@ depends_on = None
 
 def upgrade() -> None:
     # Multi-select interests are stored comma-joined; varchar(80) is too short.
-    # Existing single-value rows remain valid text — earlier selections preserved.
+    # Existing single-value rows remain valid text - earlier selections preserved.
     op.alter_column("registrations", "area_of_interest",
                     existing_type=sa.String(length=80), type_=sa.Text())
 

@@ -2,7 +2,7 @@
 pass_id contract (SICT27-XXXXXX, identical in response + GET + Supabase mirror)
 and that admin_email_status is sent (or deterministic-failed) with provider id
 or a clear error. Uses a TEST_ prefixed delegate email so platform shields may
-still block the delegate inbox — that's expected and NOT a bug.
+still block the delegate inbox - that's expected and NOT a bug.
 """
 import os
 import re

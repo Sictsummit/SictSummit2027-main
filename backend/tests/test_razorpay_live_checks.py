@@ -136,7 +136,7 @@ def test_abandoned_checkout_pending_no_emails():
     rid = reg["id"]
     ck = requests.post(f"{API}/registrations/{rid}/checkout").json()
     assert ck["mode"] == "razorpay"
-    # the razorpay checkout response embeds no registration object — the
+    # the razorpay checkout response embeds no registration object - the
     # Event Registration ID cannot leak before payment
     assert "reg" not in ck
     # never call /verify

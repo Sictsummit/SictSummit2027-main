@@ -4,7 +4,7 @@ Verifies:
 - pass_id is None and NOT returned before payment verification
 - After a verified Razorpay TEST payment the registration gets a SICT27-XXXXXX
   pass_id and the public GET returns it
-- Repeated /verify calls return the SAME pass_id (idempotent — no duplicates)
+- Repeated /verify calls return the SAME pass_id (idempotent - no duplicates)
 - A tampered/failed /verify leaves pass_id None and registration pending_payment
 """
 import os
@@ -80,7 +80,7 @@ class TestPassIdContract:
         pid1 = r1.json().get("pass_id") or r1.json().get("reg", {}).get("pass_id")
         assert pid1
 
-        # Second attempt — should be idempotent (either 200 "already" or same pass_id)
+        # Second attempt - should be idempotent (either 200 "already" or same pass_id)
         r2 = pay(reg_id, outcome="success")
         if hasattr(r2, "status_code"):
             body = r2.json()
@@ -100,7 +100,7 @@ class TestPassIdContract:
     def test_tampered_verify_leaves_pending_and_no_pass_id(self):
         reg = _make_reg()
         reg_id = reg["id"]
-        # outcome='failure' sends a zeroed signature — must be rejected
+        # outcome='failure' sends a zeroed signature - must be rejected
         resp = pay(reg_id, outcome="failure")
         # Backend rejects with non-200 and keeps pending_payment
         assert resp.status_code in (400, 401, 403, 422), resp.text

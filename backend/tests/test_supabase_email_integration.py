@@ -117,7 +117,7 @@ class TestSupabaseMirror:
         row = asyncio.run(_fetch_row(reg["id"]))
         assert row is not None, "Supabase row missing after registration"
 
-        # Identity — the public Event Registration ID is issued only on
+        # Identity - the public Event Registration ID is issued only on
         # confirmed payment, so a pending Supabase row holds the PENDING-…
         # placeholder while the API returns pass_id=None
         assert row.pass_id and row.pass_id.startswith("PENDING-")
@@ -147,7 +147,7 @@ class TestSupabaseMirror:
         assert so["state"] == "Andhra Pradesh"
         assert so["country"] == "India"
 
-        # Pricing — CVT with accommodation = 800000 base + 18% = 944000 total
+        # Pricing - CVT with accommodation = 800000 base + 18% = 944000 total
         assert row.base_amount == 800000
         assert row.tax_label == "GST"
         assert row.tax_rate == 18
@@ -204,7 +204,7 @@ class TestEmailPipeline:
             assert row.email_provider_id is None
         assert row.admin_email_status in ("sent", "failed")  # admin attempt fired too
         # Registration is intact (mongo + supabase); the proxy's verdict on a
-        # fake domain varies (rejected vs accepted-then-bounced) — either way
+        # fake domain varies (rejected vs accepted-then-bounced) - either way
         # the attempt only fired after payment.
         api_reg = requests.get(f"{API}/registrations/{reg['id']}").json()
         assert api_reg["status"] == "confirmed"
@@ -225,7 +225,7 @@ class TestExactlyOnceAndRetry:
         row = asyncio.run(_fetch_row_until(reg["id"], lambda r: r.email_status == "pending", tries=10, delay=1.0))
         assert row is not None and row.email_status == "pending"
 
-        # Checkout + test-pay success — first send attempt (fails for example.com)
+        # Checkout + test-pay success - first send attempt (fails for example.com)
         requests.post(f"{API}/registrations/{reg['id']}/checkout")
         payments.pay(reg['id'], "success", "upi")
         row = asyncio.run(_fetch_row_until(
@@ -242,7 +242,7 @@ class TestExactlyOnceAndRetry:
         first_provider = row.email_provider_id
         first_sent_at = row.email_sent_at
 
-        # Repeat payment call on the confirmed record — retries once, never duplicates
+        # Repeat payment call on the confirmed record - retries once, never duplicates
         payments.pay(reg['id'], "success", "upi")
         time.sleep(5)
         row2 = asyncio.run(_fetch_row(reg["id"]))
@@ -277,7 +277,7 @@ class TestExactlyOnceAndRetry:
         row2 = asyncio.run(_fetch_row(reg1["id"]))
         assert row2 is not None
         assert row2.email_status == "pending", (
-            f"email_status changed from pending to {row2.email_status} on resubmit — duplicate send?"
+            f"email_status changed from pending to {row2.email_status} on resubmit - duplicate send?"
         )
         assert row2.email_provider_id is None
         assert row2.email_sent_at is None
@@ -310,7 +310,7 @@ class TestDuplicateSupabaseUnchanged:
         before_ticket = row_before.ticket_type
         before_category = row_before.category
 
-        # Submit DIFFERENT selection — must not touch original record
+        # Submit DIFFERENT selection - must not touch original record
         p2 = _payload("Spouse", "without_accommodation", email=email)
         diff = requests.post(f"{API}/registrations", json=p2).json()
         assert diff["already_confirmed"] is True

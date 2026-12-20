@@ -198,7 +198,7 @@ export const RegistrationModal = ({ open, onClose, onConfirmed, onProceed, prefi
       });
       if (r.already_confirmed) {
         if (r.different_selection) {
-          const paid = r.fee_amount ? ` — ${fmt(r.fee_amount, r.currency)} paid` : "";
+          const paid = r.fee_amount ? ` - ${fmt(r.fee_amount, r.currency)} paid` : "";
           setNotice(`This email already has a confirmed registration: ${r.pass_id}, ${r.category}${paid}. Each email can register only once. To register another delegate, please use a different email address, or contact the organizing committee to change your registration.`);
           setPhase("idle");
           return;
@@ -568,13 +568,13 @@ const payModeLabel = (cfg) => {
   if (mode === "razorpay")
     return (
       <>
-        <Lock className="h-3.5 w-3.5 text-skyblue-deep" /> Secure checkout by Razorpay — cards, UPI & net banking
+        <Lock className="h-3.5 w-3.5 text-skyblue-deep" /> Secure checkout by Razorpay - cards, UPI & net banking
       </>
     );
   if (mode === "test")
     return (
       <>
-        <ShieldAlert className="h-3.5 w-3.5 text-amber-500" /> Preview test mode — no real payment is taken; Razorpay keys pending
+        <ShieldAlert className="h-3.5 w-3.5 text-amber-500" /> Preview test mode - no real payment is taken; Razorpay keys pending
       </>
     );
   return "All fields are required";

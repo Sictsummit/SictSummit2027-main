@@ -1,7 +1,7 @@
 """Public payments gate: visitors from the production site origins
 (www.sictians.com / sictians.com) can browse and register but payment-order
 creation is blocked with 'Online payments will open soon.' until live checkout
-is enabled. The review/preview origin is NOT blocked — Razorpay Test Mode
+is enabled. The review/preview origin is NOT blocked - Razorpay Test Mode
 works there."""
 import os
 import sys

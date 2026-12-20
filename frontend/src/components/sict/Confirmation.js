@@ -50,14 +50,14 @@ export const Confirmation = ({ reg, onBack }) => {
     ["Delegate Full Name", reg.full_name],
     ["Email Address", reg.email],
     ["Mobile Number", reg.mobile],
-    ["Organization / Hospital Name", reg.hospital || "—"],
-    ["Designation", reg.designation || "—"],
-    ["City and State", reg.city && reg.state ? `${reg.city}, ${reg.state}` : reg.city || reg.state || "—"],
-    ["Registration Category", reg.category || "—"],
+    ["Organization / Hospital Name", reg.hospital || "-"],
+    ["Designation", reg.designation || "-"],
+    ["City and State", reg.city && reg.state ? `${reg.city}, ${reg.state}` : reg.city || reg.state || "-"],
+    ["Registration Category", reg.category || "-"],
     ["Delegate Type", delegateType],
-    ["Registration Fee", reg.fee_amount ? fmt(reg.fee_amount, reg.currency) : "—"],
-    ["Payment Method", reg.payment_method || "—"],
-    ["Transaction ID / Payment Reference ID", reg.payment_id || "—"],
+    ["Registration Fee", reg.fee_amount ? fmt(reg.fee_amount, reg.currency) : "-"],
+    ["Payment Method", reg.payment_method || "-"],
+    ["Transaction ID / Payment Reference ID", reg.payment_id || "-"],
     ["Event Registration ID", reg.pass_id],
     ["Registration Date", fmtDate(reg.created_at)]
   ];
@@ -164,7 +164,7 @@ export const Confirmation = ({ reg, onBack }) => {
           </dl>
 
           <p className="mt-6 flex items-center justify-center gap-2 text-xs font-bold uppercase tracking-[0.18em] text-emerald-600" data-testid="confirmation-payment-status-text">
-            <BadgeCheck className="h-4 w-4" /> Payment verified — your seat is confirmed
+            <BadgeCheck className="h-4 w-4" /> Payment verified - your seat is confirmed
           </p>
 
           {reg.email_status === "sent" && (

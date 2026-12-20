@@ -86,6 +86,7 @@ export default function PresentationSubmit() {
     register,
     handleSubmit,
     watch,
+    setValue,
     formState: { errors },
   } = useForm({ mode: "onBlur" });
   const stateValue = watch("state");
@@ -133,7 +134,7 @@ export default function PresentationSubmit() {
         mobile: v.mobile,
         whatsapp: v.whatsapp,
         registered,
-        registration_number: (v.registration_number || "").trim(),
+        registration_number: registered === "yes" ? (v.registration_number || "").trim() : "",
         presentation_title: v.presentation_title.trim(),
         remarks: (v.remarks || "").trim(),
         upload_id: uploadId,
@@ -195,13 +196,20 @@ export default function PresentationSubmit() {
           transition={{ duration: 0.6, ease: "easeOut" }}
           data-testid="presentation-page"
         >
+          <a
+            href="/"
+            data-testid="presentation-back-button"
+            className="inline-flex items-center gap-2 rounded-full border-2 border-skyblue/50 bg-skyblue/5 px-5 py-2.5 text-sm font-bold text-skyblue-deep transition-transform duration-200 hover:scale-[1.03] hover:bg-skyblue/15"
+          >
+            ← Back to Summit
+          </a>
           <p className="text-xs font-bold uppercase tracking-[0.25em] text-skyblue-deep">Scientific Submissions</p>
           <h1 className="mt-3 text-3xl font-extrabold uppercase italic tracking-tight text-navy-900 sm:text-4xl">
-            SICT National Summit 2027 — Call for Scientific Presentations
+            SICT National Summit 2027 - Call for Scientific Presentations
           </h1>
           <div className="mt-4 space-y-1 text-sm font-semibold text-slate-600">
             <p>{EVENT.organizer}</p>
-            <p>29–31 January 2027 · {EVENT.venue}</p>
+            <p>29-31 January 2027 · {EVENT.venue}</p>
           </div>
           <p className="mt-5 text-base text-slate-600">
             Welcome to the Official Scientific Submission Form for the SICT National Summit 2027.
@@ -289,7 +297,7 @@ export default function PresentationSubmit() {
                       className={`rounded-full border-2 px-5 py-2.5 text-sm font-bold transition ${registered === "yes" ? "border-skyblue bg-skyblue/10 text-skyblue-deep" : "border-[#E3EAF3] text-slate-500 hover:border-skyblue"}`}>
                       Yes, I have
                     </button>
-                    <button type="button" data-testid="presentation-registered-not-yet" onClick={() => { setRegistered("not_yet"); setRegisteredError(null); }}
+                    <button type="button" data-testid="presentation-registered-not-yet" onClick={() => { setRegistered("not_yet"); setRegisteredError(null); setValue("registration_number", ""); }}
                       className={`rounded-full border-2 px-5 py-2.5 text-sm font-bold transition ${registered === "not_yet" ? "border-skyblue bg-skyblue/10 text-skyblue-deep" : "border-[#E3EAF3] text-slate-500 hover:border-skyblue"}`}>
                       Not yet
                     </button>
@@ -298,9 +306,9 @@ export default function PresentationSubmit() {
                 </Field>
                 {registered === "yes" && (
                   <div className="mt-4">
-                    <Field label="If yes, please mention your Registration Number" required={false} error={errors.registration_number}>
+                    <Field label="SICT Registration Number" error={errors.registration_number}>
                       <input data-testid="presentation-input-registration-number" placeholder="SICT27-XXXXXX" className={inputCls}
-                        {...register("registration_number", { maxLength: { value: 40, message: "Too long" } })} />
+                        {...register("registration_number", { required: "Please enter your SICT Registration Number.", maxLength: { value: 40, message: "Registration number is too long" } })} />
                     </Field>
                   </div>
                 )}
@@ -327,7 +335,7 @@ export default function PresentationSubmit() {
                     onChange={(e) => pickFile(e.target.files?.[0])}
                     className="block w-full cursor-pointer rounded-xl border border-[#E3EAF3] bg-mist/60 px-4 py-3 text-sm text-slate-500 file:mr-4 file:cursor-pointer file:rounded-full file:border-0 file:bg-skyblue/10 file:px-4 file:py-2 file:text-sm file:font-bold file:text-skyblue-deep"
                   />
-                  <p className="mt-1.5 text-xs text-slate-400">One file — PDF, PPT or PPTX, up to 100 MB</p>
+                  <p className="mt-1.5 text-xs text-slate-400">One file - PDF, PPT or PPTX, up to 100 MB</p>
                   {file && (
                     <p className="mt-2 flex items-center gap-2 text-sm font-semibold text-navy-900" data-testid="presentation-file-chip">
                       <FileText className="h-4 w-4 text-skyblue-deep" /> {file.name} ({(file.size / 1024 / 1024).toFixed(2)} MB)

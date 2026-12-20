@@ -113,7 +113,7 @@ class TestMultiInterest:
         assert r.status_code == 422
 
     def test_legacy_single_string_coerced(self):
-        """Records stored before multi-select hold one string — the API model
+        """Records stored before multi-select hold one string - the API model
         must read them as a one-element list (earlier selections preserved)."""
         import server
         reg = server.reg_from_doc({"id": "x", "email": "a@b.com", "mobile": "+919876543210",
@@ -230,7 +230,7 @@ class TestEmailContent:
         html = registration_email_html(_MockReg(), self._pricing())
         for item in REGISTRATION_INCLUSIONS:
             # content may be HTML-escaped (&ndash; etc.), so test key substrings
-            key = item.split(" (")[0].split(" –")[0].split(" wherever")[0][:40]
+            key = item.split(" (")[0].split(" -")[0].split(" wherever")[0][:40]
             assert key in html, f"Missing inclusion in delegate email: {item}"
         assert "REGISTRATION INCLUSIONS" in html
         assert "REGISTRATION EXCLUSIONS" in html
@@ -259,7 +259,7 @@ class TestEmailContent:
             _MockReg(area_of_interest=["Imaging", "Others"], area_other="Cardiac AI Research"),
             self._pricing(),
         )
-        assert "Imaging, Others — Cardiac AI Research" in html
+        assert "Imaging, Others - Cardiac AI Research" in html
 
     def test_delegate_email_non_others_shows_area(self):
         html = registration_email_html(

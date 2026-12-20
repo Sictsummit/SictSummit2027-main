@@ -51,3 +51,35 @@ class RegistrationRow(Base):
     admin_email_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     registration_date: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class PresentationRow(Base):
+    """Mirror of one scientific presentation submission (SICT National Summit 2027)."""
+
+    __tablename__ = "presentation_submissions"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
+    full_name: Mapped[str] = mapped_column(String(120))
+    designation: Mapped[str] = mapped_column(String(120))
+    hospital: Mapped[str] = mapped_column(String(160))
+    place: Mapped[str] = mapped_column(String(100))
+    state: Mapped[str] = mapped_column(String(100))
+    mobile: Mapped[str] = mapped_column(String(24))
+    whatsapp: Mapped[str] = mapped_column(String(24))
+    registered: Mapped[str] = mapped_column(String(8))  # 'yes' | 'not_yet'
+    registration_number: Mapped[str] = mapped_column(String(40), default="")
+    presentation_title: Mapped[str] = mapped_column(String(300))
+    remarks: Mapped[str] = mapped_column(Text, default="")
+    file_name: Mapped[str] = mapped_column(String(200), default="")
+    file_content_type: Mapped[str] = mapped_column(String(100), default="")
+    file_size: Mapped[int] = mapped_column(BigInteger, default=0)
+    file_gridfs_id: Mapped[str] = mapped_column(String(64), default="")
+    submission_status: Mapped[str] = mapped_column(String(32), default="submitted")
+    mirror_status: Mapped[str] = mapped_column(String(16), default="pending")
+    email_status: Mapped[str] = mapped_column(String(16), default="pending")
+    email_error: Mapped[str] = mapped_column(Text, default="")
+    email_provider_id: Mapped[str] = mapped_column(String(64), default="")
+    email_sent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

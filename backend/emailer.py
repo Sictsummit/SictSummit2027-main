@@ -15,11 +15,11 @@ load_dotenv(Path(__file__).parent / '.env')
 
 logger = logging.getLogger(__name__)
 
-# Emergent managed email proxy — OPTIONAL. The organizer's own Resend account
+# Emergent managed email proxy - OPTIONAL. The organizer's own Resend account
 # (RESEND_API_KEY + RESEND_FROM_EMAIL on a domain verified in Resend) is the
 # primary integration. When EMERGENT_EMAIL_KEY is absent the managed proxy is
 # simply unavailable: sends that would use it fail with a clear, logged error
-# and the email status is marked failed — the backend NEVER crashes at import.
+# and the email status is marked failed - the backend NEVER crashes at import.
 EMAIL_BASE_URL = "https://integrations.emergentagent.com"
 EMAIL_KEY = os.environ.get("EMERGENT_EMAIL_KEY")
 EMAIL_FROM_NAME = os.environ.get("EMAIL_FROM_NAME", "SCIT Summit Organizing Team")
@@ -36,23 +36,23 @@ RESEND_FROM_ADDRESS = (os.environ.get("RESEND_FROM_EMAIL") or os.environ.get("RE
 ADMIN_EMAIL = os.environ.get("ADMIN_EMAIL", "")
 
 EVENT_NAME = "SCIT Summit"
-EMAIL_SUBJECT = "SCIT Summit – Registration Confirmation"
+EMAIL_SUBJECT = "SCIT Summit - Registration Confirmation"
 SENDER_CONTACT = "scitsummit@gmail.com"
 EVENT_ORGANIZER = "SCIT Summit Organizing Team"
 EVENT_VENUE = "Fortune Murali Park, Vijayawada"
-EVENT_DATES = "Jan 29 – 31, 2027"
+EVENT_DATES = "Jan 29 - 31, 2027"
 
-# Registration Inclusions & Exclusions — MUST stay identical to the frontend
+# Registration Inclusions & Exclusions - MUST stay identical to the frontend
 # copies in /app/frontend/src/constants/event.js (shown on the registration
 # page and included verbatim in the delegate + admin emails).
 REGISTRATION_INCLUSIONS = [
-    "Conference access for all three days (January 29–31, 2027)",
+    "Conference access for all three days (January 29-31, 2027)",
     "Conference kit and delegate materials",
-    "Friday Dinner – January 29, 2027",
-    "Saturday Breakfast – January 30, 2027",
-    "Saturday Lunch – January 30, 2027",
-    "Saturday Gala Dinner – January 30, 2027",
-    "Sunday Breakfast – January 31, 2027",
+    "Friday Dinner - January 29, 2027",
+    "Saturday Breakfast - January 30, 2027",
+    "Saturday Lunch - January 30, 2027",
+    "Saturday Gala Dinner - January 30, 2027",
+    "Sunday Breakfast - January 31, 2027",
     "Participation in scientific sessions and scheduled conference activities",
     "Access to exhibitions, technology demonstrations, and academic workshops, wherever applicable and covered under the registration",
 ]
@@ -149,8 +149,8 @@ def _resolve_from_address() -> tuple[str, str | None]:
 
     Resend only delivers from domains verified inside the account; a gmail.com
     address can never be verified, so it would reject every send. The account's
-    built-in onboarding@resend.dev sender is used instead — it delivers only to
-    the Resend account owner's own email address — until a domain is verified.
+    built-in onboarding@resend.dev sender is used instead - it delivers only to
+    the Resend account owner's own email address - until a domain is verified.
     """
     addr = (RESEND_FROM_ADDRESS or "").strip()
     domain = addr.split("@")[-1].lower() if "@" in addr else ""
@@ -158,17 +158,17 @@ def _resolve_from_address() -> tuple[str, str | None]:
         return addr, None
     if addr:
         return "onboarding@resend.dev", (
-            f"RESEND_FROM_ADDRESS '{addr}' cannot be used (gmail.com cannot be verified in Resend) — "
+            f"RESEND_FROM_ADDRESS '{addr}' cannot be used (gmail.com cannot be verified in Resend) - "
             "using onboarding@resend.dev, which delivers only to the Resend account owner's email. "
             "Verify a domain in Resend (Domains tab) and update RESEND_FROM_ADDRESS to reach all recipients.")
     return "onboarding@resend.dev", (
-        "RESEND_FROM_ADDRESS not configured — using onboarding@resend.dev (delivers only to the "
+        "RESEND_FROM_ADDRESS not configured - using onboarding@resend.dev (delivers only to the "
         "Resend account owner's email; verify a domain in Resend to reach all recipients).")
 
 
 def _gmail_blocked() -> bool:
     """True when the configured sender address can't deliver to arbitrary
-    recipients — a gmail.com address can never be verified in Resend."""
+    recipients - a gmail.com address can never be verified in Resend."""
     addr = (RESEND_FROM_ADDRESS or "").strip()
     domain = addr.split("@")[-1].lower() if "@" in addr else ""
     return (not addr) or domain == "gmail.com"
@@ -194,7 +194,7 @@ async def _send_via_own(to: str, subject: str, html: str, from_addr: str) -> str
 async def _send_via_managed(to: str, subject: str, html: str) -> str | None:
     if not EMAIL_KEY:
         raise RuntimeError(
-            "Managed email proxy is not configured (EMERGENT_EMAIL_KEY missing) — configure "
+            "Managed email proxy is not configured (EMERGENT_EMAIL_KEY missing) - configure "
             "RESEND_API_KEY with a sender address on a domain verified in Resend (RESEND_FROM_EMAIL) "
             "so registration emails can be delivered.")
     payload = {"to": [to], "subject": subject, "html": html, "from_name": EMAIL_FROM_NAME}
@@ -210,13 +210,13 @@ async def _send_via_managed(to: str, subject: str, html: str) -> str | None:
 async def send_email(*, to: str, subject: str, html: str, kind: str = "delegate") -> str | None:
     """Transactional send router.
 
-    kind='delegate': delegate confirmation — through the organizer's own Resend
+    kind='delegate': delegate confirmation - through the organizer's own Resend
     account when its sender domain can reach any recipient; otherwise the
     Emergent managed Resend integration (verified platform domain) delivers.
-    kind='admin': organizer notification — same routing; the managed proxy
+    kind='admin': organizer notification - same routing; the managed proxy
     delivers to the admin inbox, and _deliver_email falls back to
     kind='admin_owner' whenever the managed attempt fails.
-    kind='admin_owner': the admin-notification escape hatch — always through
+    kind='admin_owner': the admin-notification escape hatch - always through
     the organizer's own Resend account via onboarding@resend.dev, which Resend
     delivers only to the account owner's own inbox (the admin recipient).
     """
@@ -231,7 +231,7 @@ async def send_email(*, to: str, subject: str, html: str, kind: str = "delegate"
         from_addr = RESEND_FROM_ADDRESS.strip()
     elif kind == "admin_owner" and RESEND_API_KEY:
         # the admin-notification escape hatch: force the organizer's own
-        # account — a verified-domain sender delivers directly, otherwise
+        # account - a verified-domain sender delivers directly, otherwise
         # onboarding@resend.dev, which Resend delivers only to the account
         # owner's inbox (the admin recipient)
         via_own = True
@@ -249,7 +249,7 @@ async def send_email(*, to: str, subject: str, html: str, kind: str = "delegate"
         except ValueError:
             code, body = "", {}
         if via_own and e.response.status_code == 403:
-            logger.warning("Own-Resend send refused (403): %s — verify the sending domain in Resend (Domains tab) or use the account owner's address.", body.get("message", body))
+            logger.warning("Own-Resend send refused (403): %s - verify the sending domain in Resend (Domains tab) or use the account owner's address.", body.get("message", body))
         elif via_own and e.response.status_code == 401:
             logger.warning("Own-Resend send refused (401): check RESEND_API_KEY. %s", body)
         elif code in ("insufficient_credits", "integration_disabled", "daily_limit_reached"):
@@ -300,7 +300,7 @@ def _inclusions_exclusions_html() -> str:
 
 
 def interests_list(reg) -> list:
-    """Selected interests as a list — legacy records hold a single string."""
+    """Selected interests as a list - legacy records hold a single string."""
     raw = reg.area_of_interest
     if isinstance(raw, (list, tuple)):
         return [str(i).strip() for i in raw if str(i).strip()]
@@ -309,12 +309,12 @@ def interests_list(reg) -> list:
 
 def interests_display(reg) -> str:
     """Comma-joined interests; 'Others' is shown with the delegate's
-    specialization text (e.g. 'Imaging, Others — Cardiac AI Research')."""
+    specialization text (e.g. 'Imaging, Others - Cardiac AI Research')."""
     interests = interests_list(reg)
     text = ", ".join(interests)
     if "Others" in interests and (reg.area_other or "").strip():
-        text = text.replace("Others", f"Others — {reg.area_other.strip()}")
-    return text or "—"
+        text = text.replace("Others", f"Others - {reg.area_other.strip()}")
+    return text or "-"
 
 
 def registration_email_html(reg, pricing: dict) -> str:
@@ -322,7 +322,7 @@ def registration_email_html(reg, pricing: dict) -> str:
     status = STATUS_LABELS.get(reg.status, str(reg.status).replace("_", " ").title())
     acc_status = "Accommodation included" if reg.accommodation == "with_accommodation" else "No accommodation"
     individual = _fmt(pricing.get("base", 0), reg.currency or "INR")
-    tax_line = f"{pricing.get('tax_label', 'GST')} ({int(pricing.get('tax_rate', 18))}%) — {_fmt(pricing.get('tax_amount', 0), reg.currency or 'INR')}" if pricing.get("tax_amount") else ""
+    tax_line = f"{pricing.get('tax_label', 'GST')} ({int(pricing.get('tax_rate', 18))}%) - {_fmt(pricing.get('tax_amount', 0), reg.currency or 'INR')}" if pricing.get("tax_amount") else ""
     total = _fmt(reg.fee_amount or pricing.get("total", 0), reg.currency or "INR")
 
     addons = [
@@ -343,7 +343,7 @@ def registration_email_html(reg, pricing: dict) -> str:
         ("Accommodation Status", acc_status),
         ("Number of Delegates", "1"),
         ("Area of Specialization", interests_display(reg)),
-        ("Presentation Interest", reg.presentation_interest or "—"),
+        ("Presentation Interest", reg.presentation_interest or "-"),
     ]
     rows_html = "".join(
         f"<tr><td style='padding:8px 12px;font-size:13px;color:#5B6B85;border-bottom:1px solid #E3EAF3;'>{escape(label)}</td>"
@@ -379,7 +379,7 @@ def registration_email_html(reg, pricing: dict) -> str:
     <tr><td style="padding:16px 28px;">
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F4F8FC;border-radius:10px;padding:14px 16px;">
         <tr><td style="font-size:13px;color:#3D4C63;padding:2px 0;">Individual Amount</td><td align="right" style="font-size:13px;font-weight:bold;color:#16336E;">{escape(individual)}</td></tr>
-        {f"<tr><td style='font-size:13px;color:#3D4C63;padding:2px 0;'>{escape(tax_line.split(' — ')[0])}</td><td align='right' style='font-size:13px;font-weight:bold;color:#16336E;'>{escape(tax_line.split(' — ')[1]) if ' — ' in tax_line else ''}</td></tr>" if tax_line else ""}
+        {f"<tr><td style='font-size:13px;color:#3D4C63;padding:2px 0;'>{escape(tax_line.split(' - ')[0])}</td><td align='right' style='font-size:13px;font-weight:bold;color:#16336E;'>{escape(tax_line.split(' - ')[1]) if ' - ' in tax_line else ''}</td></tr>" if tax_line else ""}
         <tr><td style="font-size:15px;font-weight:bold;color:#16336E;padding-top:6px;border-top:1px solid #E3EAF3;">Total Registration Amount</td><td align="right" style="font-size:15px;font-weight:bold;color:#DA1F33;padding-top:6px;border-top:1px solid #E3EAF3;">{escape(total)}</td></tr>
       </table>
     </td></tr>
@@ -402,7 +402,7 @@ def registration_email_html(reg, pricing: dict) -> str:
 
 
 def admin_email_subject(reg) -> str:
-    return f"New Registration – {reg.pass_id} – {reg.full_name}"
+    return f"New Registration - {reg.pass_id} - {reg.full_name}"
 
 
 def admin_email_html(reg, pricing: dict) -> str:
@@ -419,12 +419,12 @@ def admin_email_html(reg, pricing: dict) -> str:
         ("Accommodation Option", ticket),
         ("Organization / Institution", reg.hospital),
         ("Designation", reg.designation),
-        ("Years of Experience", str(reg.years_experience) if reg.years_experience else "—"),
+        ("Years of Experience", str(reg.years_experience) if reg.years_experience else "-"),
         ("Area of Specialization", interests_display(reg)),
-        ("Presentation Interest", reg.presentation_interest or "—"),
-        ("Selected Payment Method", reg.payment_method or "—"),
+        ("Presentation Interest", reg.presentation_interest or "-"),
+        ("Selected Payment Method", reg.payment_method or "-"),
         ("Registration Fee Paid", total),
-        ("Payment Transaction ID", reg.payment_id or "—"),
+        ("Payment Transaction ID", reg.payment_id or "-"),
         ("Payment Status", status),
         ("Registration Date", _ist_date(reg.created_at)),
     ]

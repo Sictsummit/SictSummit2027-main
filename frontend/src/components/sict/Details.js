@@ -25,7 +25,7 @@ const reveal = {
 };
 
 const INSIDE_ITEMS = [
-  { icon: MonitorPlay, text: "Live cath-lab demonstrations" },
+  { icon: MonitorPlay, text: "Product demonstrations" },
   { icon: Presentation, text: "Faculty sessions & case discussions" },
   { icon: Wrench, text: "Hands-on technique workshops" },
   { icon: Users, text: "Networking with peers & industry" }
@@ -48,7 +48,7 @@ const AUDIENCES = [
     icon: Stethoscope,
     title: "For Cath Lab Technologists",
     description:
-      "Deepen your practice with sessions on the latest devices, techniques and troubleshooting — and swap notes with technologists from hospitals across India."
+      "Deepen your practice with sessions on the latest devices, techniques and troubleshooting - and swap notes with technologists from hospitals across India."
   },
   {
     key: "industry",
@@ -57,7 +57,7 @@ const AUDIENCES = [
     icon: Building2,
     title: "For Industry Partners",
     description:
-      "Engage directly with the cath-lab community — present your technology, meet the people who use it every day and support the summit as an industry partner."
+      "Engage directly with the cath-lab community - present your technology, meet the people who use it every day and support the summit as an industry partner."
   }
 ];
 
@@ -126,7 +126,7 @@ export const Details = ({ onRegister }) => (
           <div className="p-6">
             <img
               src={EVENT.venueLogoUrl}
-              alt="Fortune Murali Park — Member ITC Hotels' Group"
+              alt="Fortune Murali Park - Member ITC Hotels' Group"
               className="h-14 w-auto"
               data-testid="venue-logo"
               loading="lazy"
@@ -162,7 +162,7 @@ export const Details = ({ onRegister }) => (
           <div className="mt-3 flex items-center gap-4">
             <img
               src={SICT_ORG_LOGO}
-              alt="SICT — Society of Invasive Cardiovascular Technologists"
+              alt="SICT - Society of Invasive Cardiovascular Technologists"
               data-testid="sict-org-logo-organizer"
               className="h-16 w-16 shrink-0 rounded-xl border border-[#E3EAF3] bg-white object-contain sm:h-20 sm:w-20"
             />
@@ -172,7 +172,7 @@ export const Details = ({ onRegister }) => (
             </div>
           </div>
           <p className="mt-6 text-sm leading-relaxed text-slate-600">
-            For registration help, reach the organizing committee directly — every number below is a
+            For registration help, reach the organizing committee directly - every number below is a
             one-tap call.
           </p>
         </motion.div>

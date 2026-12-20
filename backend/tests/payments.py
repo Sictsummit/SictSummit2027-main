@@ -2,7 +2,7 @@
 
 With Razorpay test keys configured (RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET),
 checkout creates real Razorpay TEST orders and confirmation happens through
-the signed /verify endpoint — this helper computes the HMAC signature exactly
+the signed /verify endpoint - this helper computes the HMAC signature exactly
 the way the backend does. When no keys are configured it falls back to the
 test-pay simulation endpoint. The key secret is read into memory only (from
 the environment or the running backend process) and is never printed."""
@@ -61,7 +61,7 @@ def pay(reg_id, outcome="success", method=None):
         else:
             # a declined hosted payment never reaches /verify; a tampered
             # callback is rejected server-side and the registration stays
-            # pending_payment (retryable) — simulate that rejection here
+            # pending_payment (retryable) - simulate that rejection here
             sig = "0" * 64
         return requests.post(
             f"{API}/registrations/{reg_id}/verify",

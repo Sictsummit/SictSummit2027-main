@@ -151,7 +151,7 @@ async def main():
         'has_category': reg_obj.category in dhtml,
         'has_acc_label': 'Without Accommodation' in dhtml,
         'has_amount': '₹5,900' in dhtml or '5,900' in dhtml,
-        'has_subject_match': emailer.EMAIL_SUBJECT == 'SCIT Summit – Registration Confirmation',
+        'has_subject_match': emailer.EMAIL_SUBJECT == 'SCIT Summit - Registration Confirmation',
         'has_branding': 'SCIT Summit' in dhtml,
     }
     checks_a = {
@@ -161,7 +161,7 @@ async def main():
         'has_payment_method': 'UPI' in ahtml,
         'has_mobile': reg_obj.mobile in ahtml,
         'has_designation': reg_obj.designation in ahtml,
-        'admin_subject': emailer.admin_email_subject(reg_obj).startswith('New Registration – '),
+        'admin_subject': emailer.admin_email_subject(reg_obj).startswith('New Registration - '),
     }
     try:
         emailer._assert_safe_email(emailer.EMAIL_SUBJECT, dhtml)
