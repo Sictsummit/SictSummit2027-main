@@ -1,4 +1,4 @@
-"""Iteration 18 scope: file required, reg-number verification, Supabase storage mirror."""
+"""Iteration 18+ scope: optional file, reg-number verification, Supabase storage mirror."""
 import os
 import time
 import uuid
@@ -18,7 +18,7 @@ def _rand_email():
     return f"TEST_iter18_{uuid.uuid4().hex[:8]}@example.com"
 
 
-def _common_body(email, upload_id, registered="not_yet", registration_number=""):
+def _common_body(email, upload_id, registered="not_yet", registration_number="", international="no"):
     return {
         "email": email,
         "full_name": "TEST User",
@@ -30,6 +30,7 @@ def _common_body(email, upload_id, registered="not_yet", registration_number="")
         "whatsapp": "9999999901",
         "registered": registered,
         "registration_number": registration_number,
+        "international": international,
         "presentation_title": "TEST iter18 Scope Verification",
         "remarks": "",
         "upload_id": upload_id,
@@ -49,19 +50,44 @@ def _init_and_upload(email, data=MIN_PDF, name="test.pdf", ctype="application/pd
     return uid
 
 
-# ---------- Required-file matrix ----------
+# ---------- Optional-file matrix ----------
 
-class TestFileRequired:
-    def test_blank_upload_id_returns_404_with_exact_message(self):
+class TestFileOptional:
+    def test_blank_upload_id_submits_without_file(self):
+        # the upload is optional: a submission without an attachment succeeds
         body = _common_body(_rand_email(), upload_id="")
         r = requests.post(f"{API}/presentations", json=body, timeout=20)
-        assert r.status_code == 404, r.text
-        assert r.json().get("detail") == "Please upload your presentation before submitting."
+        assert r.status_code == 200, r.text
+        j = r.json()
+        assert j["message"] == "Your presentation has been submitted successfully"
+        assert j["file_name"] is None
 
     def test_unknown_upload_id_returns_404(self):
         body = _common_body(_rand_email(), upload_id="nonexistent_" + uuid.uuid4().hex)
         r = requests.post(f"{API}/presentations", json=body, timeout=20)
         assert r.status_code == 404
+
+    def test_international_yes_without_place_state_and_file(self):
+        body = _common_body(_rand_email(), upload_id="", international="yes", place="", state="")
+        r = requests.post(f"{API}/presentations", json=body, timeout=20)
+        assert r.status_code == 200, r.text
+
+    def test_international_no_requires_place_state(self):
+        body = _common_body(_rand_email(), upload_id="", international="no", place="", state="")
+        r = requests.post(f"{API}/presentations", json=body, timeout=20)
+        assert r.status_code == 422, r.text
+        assert "Please enter your place." in r.text
+
+    def test_international_yes_clears_place_state(self):
+        email = _rand_email()
+        body = _common_body(email, upload_id="", international="yes", place="Vijayawada", state="Kerala")
+        r = requests.post(f"{API}/presentations", json=body, timeout=20)
+        assert r.status_code == 200, r.text
+        import pymongo
+        c = pymongo.MongoClient(os.environ["MONGO_URL"])[os.environ.get("DB_NAME", "sict_summit")]
+        doc = c.presentations.find_one({"email": email}, {"place": 1, "state": 1, "international": 1})
+        assert doc["international"] == "yes"
+        assert doc["place"] == "" and doc["state"] == ""
 
 
 # ---------- Registration-number backend verification ----------

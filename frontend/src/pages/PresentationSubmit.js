@@ -74,6 +74,7 @@ async function uploadFileInChunks(file, email, onProgress) {
 export default function PresentationSubmit() {
   useLenis();
   const [registered, setRegistered] = useState("");
+  const [international, setInternational] = useState("");
   const [file, setFile] = useState(null);
   const [fileErr, setFileErr] = useState(null);
   const [progress, setProgress] = useState(0);
@@ -93,6 +94,7 @@ export default function PresentationSubmit() {
   const stateValue = watch("state");
 
   const [registeredError, setRegisteredError] = useState(null);
+  const [internationalError, setInternationalError] = useState(null);
   const pickFile = (f) => {
     setFileErr(null);
     if (!f) { setFile(null); return; }
@@ -117,28 +119,39 @@ export default function PresentationSubmit() {
       return;
     }
     setRegisteredError(null);
-    if (!file) {
-      setFileErr("Please upload your presentation before submitting.");
-      fileRef.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+    if (!international) {
+      setInternationalError("Please choose an option");
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      return;
+    }
+    setInternationalError(null);
+    if (international === "no" && (!(v.place || "").trim() || !(v.state || "").trim())) {
+      setFieldError("place", { type: "manual", message: "Place is required" });
+      setFieldError("state", { type: "manual", message: "Please select a state" });
+      document.querySelector('[data-testid="presentation-input-place"]')?.scrollIntoView({ block: "center", behavior: "smooth" });
       return;
     }
     setFileErr(null);
     setPhase(file ? "uploading" : "submitting");
     setProgress(0);
     try {
-      const uploadId = await uploadFileInChunks(file, v.email.trim().toLowerCase(), setProgress);
-      setPhase("submitting");
+      let uploadId = "";
+      if (file) {
+        uploadId = await uploadFileInChunks(file, v.email.trim().toLowerCase(), setProgress);
+        setPhase("submitting");
+      }
       const res = await submitPresentation({
         email: v.email.trim().toLowerCase(),
         full_name: v.full_name.trim(),
         designation: v.designation.trim(),
         hospital: v.hospital.trim(),
-        place: v.place.trim(),
-        state: v.state,
+        place: international === "yes" ? "" : v.place.trim(),
+        state: international === "yes" ? "" : v.state,
         mobile: v.mobile,
         whatsapp: v.whatsapp,
         registered,
         registration_number: registered === "yes" ? (v.registration_number || "").trim().toUpperCase() : "",
+        international,
         presentation_title: v.presentation_title.trim(),
         remarks: (v.remarks || "").trim(),
         upload_id: uploadId,
@@ -277,17 +290,36 @@ export default function PresentationSubmit() {
                     {...register("hospital", { required: "Hospital or organization is required", minLength: { value: 2, message: "Enter your institution" } })} />
                 </Field>
               </div>
+              <div className="mt-5">
+                <Field label="Are you an international delegate?" error={errors.international}>
+                  <div className="flex flex-wrap gap-3">
+                    <button type="button" data-testid="presentation-international-yes" onClick={() => { setInternational("yes"); setInternationalError(null); setValue("place", ""); setValue("state", ""); }}
+                      className={`rounded-full border-2 px-5 py-2.5 text-sm font-bold transition ${international === "yes" ? "border-skyblue bg-skyblue/10 text-skyblue-deep" : "border-[#E3EAF3] text-slate-500 hover:border-skyblue"}`}>
+                      Yes
+                    </button>
+                    <button type="button" data-testid="presentation-international-no" onClick={() => { setInternational("no"); setInternationalError(null); }}
+                      className={`rounded-full border-2 px-5 py-2.5 text-sm font-bold transition ${international === "no" ? "border-skyblue bg-skyblue/10 text-skyblue-deep" : "border-[#E3EAF3] text-slate-500 hover:border-skyblue"}`}>
+                      No
+                    </button>
+                  </div>
+                  {internationalError && <p className={errCls} role="alert">{internationalError}</p>}
+                </Field>
+              </div>
               <div className="mt-5 grid gap-5 sm:grid-cols-2">
                 <Field label="Place" error={errors.place}>
-                  <input data-testid="presentation-input-place" placeholder="Vijayawada" className={inputCls}
-                    {...register("place", { required: "Place is required", minLength: { value: 2, message: "Enter your place" } })} />
+                  <input data-testid="presentation-input-place" placeholder={international === "yes" ? "Not required for international delegates" : "Vijayawada"} disabled={international === "yes"} className={`${inputCls} ${international === "yes" ? "opacity-50 cursor-not-allowed" : ""}`}
+                    {...register("place", { required: international !== "yes" ? "Place is required" : false, minLength: { value: 2, message: "Enter your place" } })} />
                 </Field>
                 <Field label="State" error={errors.state}>
-                  <SelectWrap testid="presentation-input-state" value={stateValue} {...register("state", { required: "Please select a state" })}>
-                    <option value="">Select a state</option>
-                    {STATES.map((s) => <option key={s} value={s}>{s}</option>)}
-                    <option value="Other">Other</option>
-                  </SelectWrap>
+                  {international === "yes" ? (
+                    <input data-testid="presentation-input-state" disabled placeholder="Not required for international delegates" className={`${inputCls} opacity-50 cursor-not-allowed`} />
+                  ) : (
+                    <SelectWrap testid="presentation-input-state" value={stateValue} {...register("state", { required: "Please select a state" })}>
+                      <option value="">Select a state</option>
+                      {STATES.map((s) => <option key={s} value={s}>{s}</option>)}
+                      <option value="Other">Other</option>
+                    </SelectWrap>
+                  )}
                 </Field>
               </div>
               <div className="mt-5 grid gap-5 sm:grid-cols-2">
@@ -355,16 +387,16 @@ export default function PresentationSubmit() {
                 </Field>
               </div>
               <div className="mt-5">
-                <Field label="Upload your presentation" error={fileErr}>
+                <Field label="Upload your presentation (optional)" required={false} error={fileErr}>
                   <input
                     ref={fileRef}
                     data-testid="presentation-file-input"
                     type="file"
                     accept=".pdf,.ppt,.pptx"
                     onChange={(e) => pickFile(e.target.files?.[0])}
-                    className={`block w-full cursor-pointer rounded-xl border bg-mist/60 px-4 py-3 text-sm text-slate-500 file:mr-4 file:cursor-pointer file:rounded-full file:border-0 file:bg-skyblue/10 file:px-4 file:py-2 file:text-sm file:font-bold file:text-skyblue-deep ${fileErr ? "border-crimson" : "border-[#E3EAF3]"}`}
+                    className="block w-full cursor-pointer rounded-xl border border-[#E3EAF3] bg-mist/60 px-4 py-3 text-sm text-slate-500 file:mr-4 file:cursor-pointer file:rounded-full file:border-0 file:bg-skyblue/10 file:px-4 file:py-2 file:text-sm file:font-bold file:text-skyblue-deep"
                   />
-                  <p className="mt-1.5 text-xs text-slate-400">Required. Upload one PDF, PPT, or PPTX file.</p>
+                  <p className="mt-1.5 text-xs text-slate-400">Optional - one PDF, PPT or PPTX file, up to 100 MB</p>
                   {file && (
                     <div data-testid="presentation-file-chip" className="mt-2 flex flex-wrap items-center gap-2 rounded-xl border border-[#E3EAF3] bg-mist/40 p-3">
                       <FileText className="h-4 w-4 shrink-0 text-skyblue-deep" />

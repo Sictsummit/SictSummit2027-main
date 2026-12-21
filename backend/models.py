@@ -69,6 +69,7 @@ class PresentationRow(Base):
     whatsapp: Mapped[str] = mapped_column(String(24))
     registered: Mapped[str] = mapped_column(String(8))  # 'yes' | 'not_yet'
     registration_number: Mapped[str] = mapped_column(String(40), default="")
+    international: Mapped[str] = mapped_column(String(8), default="no")  # 'yes' | 'no'
     presentation_title: Mapped[str] = mapped_column(String(300))
     remarks: Mapped[str] = mapped_column(Text, default="")
     file_name: Mapped[str] = mapped_column(String(200), default="")
@@ -82,5 +83,12 @@ class PresentationRow(Base):
     email_error: Mapped[str] = mapped_column(Text, default="")
     email_provider_id: Mapped[str] = mapped_column(String(64), default="")
     email_sent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=True)
+    admin_email_status: Mapped[str] = mapped_column(String(16), default="pending")
+    admin_email_error: Mapped[str] = mapped_column(Text, default="")
+    admin_email_provider_id: Mapped[str] = mapped_column(String(64), default="")
+    admin_email_sent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+# presentation_submissions gained these columns with the two-email + international
+# update (added directly on Supabase; see server.py / database.py)

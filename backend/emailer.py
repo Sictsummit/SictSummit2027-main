@@ -174,13 +174,13 @@ def _gmail_blocked() -> bool:
     return (not addr) or domain == "gmail.com"
 
 
-async def _send_via_own(to: str, subject: str, html: str, from_addr: str) -> str | None:
+async def _send_via_own(to: str, subject: str, html: str, from_addr: str, reply_to: str | None = None) -> str | None:
     payload = {
         "from": f"{EMAIL_FROM_NAME} <{from_addr}>",
         "to": [to],
         "subject": subject,
         "html": html,
-        "reply_to": [SENDER_CONTACT],
+        "reply_to": [reply_to or SENDER_CONTACT],
     }
     async with httpx.AsyncClient(timeout=30) as client:
         resp = await client.post("https://api.resend.com/emails",
@@ -191,13 +191,15 @@ async def _send_via_own(to: str, subject: str, html: str, from_addr: str) -> str
     return provider_id
 
 
-async def _send_via_managed(to: str, subject: str, html: str) -> str | None:
+async def _send_via_managed(to: str, subject: str, html: str, reply_to: str | None = None) -> str | None:
     if not EMAIL_KEY:
         raise RuntimeError(
             "Managed email proxy is not configured (EMERGENT_EMAIL_KEY missing) - configure "
             "RESEND_API_KEY with a sender address on a domain verified in Resend (RESEND_FROM_EMAIL) "
             "so registration emails can be delivered.")
     payload = {"to": [to], "subject": subject, "html": html, "from_name": EMAIL_FROM_NAME}
+    if reply_to:
+        payload["reply_to"] = [reply_to]
     async with httpx.AsyncClient(timeout=30) as client:
         resp = await client.post(f"{EMAIL_BASE_URL}/api/v1/email/send",
                                  headers={"X-Email-Key": EMAIL_KEY}, json=payload)
@@ -207,7 +209,7 @@ async def _send_via_managed(to: str, subject: str, html: str) -> str | None:
     return provider_id
 
 
-async def send_email(*, to: str, subject: str, html: str, kind: str = "delegate") -> str | None:
+async def send_email(*, to: str, subject: str, html: str, kind: str = "delegate", reply_to: str | None = None) -> str | None:
     """Transactional send router.
 
     kind='delegate': delegate confirmation - through the organizer's own Resend
@@ -240,8 +242,8 @@ async def send_email(*, to: str, subject: str, html: str, kind: str = "delegate"
             logger.warning("Admin notification sender fallback: %s", _resolve_note)
     try:
         if via_own:
-            return await _send_via_own(to, subject, html, from_addr)
-        return await _send_via_managed(to, subject, html)
+            return await _send_via_own(to, subject, html, from_addr, reply_to=reply_to)
+        return await _send_via_managed(to, subject, html, reply_to=reply_to)
     except httpx.HTTPStatusError as e:
         try:
             body = e.response.json()
@@ -463,3 +465,63 @@ def admin_email_html(reg, pricing: dict) -> str:
 </body>
 </html>"""
 
+
+
+def presentation_delegate_subject(sub: dict) -> str:
+    return f"Presentation received - SICT National Summit 2027 - {escape(sub.get('presentation_title', '')[:80])}"
+
+
+def presentation_delegate_html(sub: dict) -> str:
+    file_line = ""
+    if sub.get("file"):
+        file_line = (f'<tr><td style="padding:8px 12px;border-bottom:1px solid #e2e8f0;color:#475569;font-size:14px">Uploaded File</td>'
+                     f'<td style="padding:8px 12px;border-bottom:1px solid #e2e8f0;color:#0f172a;font-size:14px;font-weight:600">{escape(sub["file"]["file_name"])} ({round(sub["file"]["size"] / 1024 / 1024, 2)} MB)</td></tr>')
+    return f"""<html><body style="font-family:Arial,Helvetica,sans-serif;background:#f8fafc;padding:24px;margin:0">
+<p style="color:#0f172a;font-size:15px">Dear {escape(sub['full_name'])},</p>
+<p style="color:#0f172a;font-size:15px">Thank you - your scientific presentation has been received for the <strong>SICT National Summit 2027</strong> (29-31 January 2027, Hotel Fortune Murali Park, Vijayawada, Andhra Pradesh).</p>
+<p style="color:#0f172a;font-size:15px">The Scientific Committee will review your presentation and contact you. For any change, write to <strong>sictsummit@gmail.com</strong>.</p>
+<table style="border-collapse:collapse;min-width:320px;margin:16px 0;background:#ffffff;border:1px solid #e2e8f0">
+<tr><td style="padding:8px 12px;border-bottom:1px solid #e2e8f0;color:#475569;font-size:14px">Full Name</td><td style="padding:8px 12px;border-bottom:1px solid #e2e8f0;color:#0f172a;font-size:14px;font-weight:600">{escape(sub['full_name'])}</td></tr>
+<tr><td style="padding:8px 12px;border-bottom:1px solid #e2e8f0;color:#475569;font-size:14px">Presentation Title</td><td style="padding:8px 12px;border-bottom:1px solid #e2e8f0;color:#0f172a;font-size:14px;font-weight:600">{escape(sub['presentation_title'])}</td></tr>
+{file_line}
+</table>
+<p style="color:#475569;font-size:13px">Society of Invasive Cardiovascular Technologists (SICT)<br>Scientific Committee Secretariat - sictsummit@gmail.com | +91 7729111222 / +91 9666543885 / +91 9885330605</p>
+</body></html>"""
+
+
+def presentation_host_subject(sub: dict) -> str:
+    return f"New presentation submission - {escape(sub['full_name'])} - {escape(sub.get('presentation_title', '')[:70])}"
+
+
+def presentation_host_html(sub: dict) -> str:
+    attached = "Attached" if sub.get("file") else "No file attached"
+    file_name = escape(sub["file"]["file_name"]) if sub.get("file") else "-"
+    reg = escape(sub["registration_number"]) if sub.get("registration_number") else "Not provided"
+    intl = "Yes (international delegate)" if sub.get("international") == "yes" else "No"
+    rows = "".join(
+        f'<tr><td style="padding:8px 12px;border-bottom:1px solid #e2e8f0;color:#475569;font-size:14px">{escape(k)}</td>'
+        f'<td style="padding:8px 12px;border-bottom:1px solid #e2e8f0;color:#0f172a;font-size:14px;font-weight:600">{escape(str(v))}</td></tr>'
+        for k, v in (
+            ("Full Name", sub["full_name"]),
+            ("Email Address", sub["email"]),
+            ("Mobile Number", sub["mobile"]),
+            ("WhatsApp Number", sub["whatsapp"]),
+            ("Designation / Role", sub["designation"]),
+            ("Hospital / Institution / Organization", sub["hospital"]),
+            ("International Delegate", intl),
+            ("Place", sub.get("place") or "-"),
+            ("State", sub.get("state") or "-"),
+            ("SICT Registration Number", reg),
+            ("Presentation Title", sub["presentation_title"]),
+            ("Additional Remarks", sub.get("remarks") or "-"),
+            ("Attachment Status", attached),
+            ("Uploaded File", file_name),
+        )
+    )
+    return f"""<html><body style="font-family:Arial,Helvetica,sans-serif;background:#f8fafc;padding:24px;margin:0">
+<p style="color:#0f172a;font-size:15px">A new scientific presentation has been submitted for the <strong>SICT National Summit 2027</strong>.</p>
+<table style="border-collapse:collapse;min-width:420px;margin:16px 0;background:#ffffff;border:1px solid #e2e8f0">
+{rows}
+</table>
+<p style="color:#475569;font-size:13px">Submitted at {escape(str(sub.get('created_at', '')))}<br>Society of Invasive Cardiovascular Technologists (SICT)</p>
+</body></html>"""

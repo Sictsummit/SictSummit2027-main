@@ -151,6 +151,7 @@ async def upsert_presentation(sub) -> bool:
             "whatsapp": sub["whatsapp"],
             "registered": sub["registered"],
             "registration_number": sub.get("registration_number") or "",
+            "international": sub.get("international") or "no",
             "presentation_title": sub["presentation_title"],
             "remarks": sub.get("remarks") or "",
             "file_name": (f.get("file_name") or "")[:200],
@@ -163,6 +164,10 @@ async def upsert_presentation(sub) -> bool:
             "email_error": sub.get("email_error"),
             "email_provider_id": sub.get("email_provider_id"),
             "email_sent_at": _parse_dt(sub.get("email_sent_at")),
+            "admin_email_status": sub.get("admin_email_status") or "pending",
+            "admin_email_error": sub.get("admin_email_error"),
+            "admin_email_provider_id": sub.get("admin_email_provider_id"),
+            "admin_email_sent_at": _parse_dt(sub.get("admin_email_sent_at")),
             "created_at": _parse_dt(sub.get("created_at")) or datetime.now(timezone.utc),
             "updated_at": datetime.now(timezone.utc),
         }
