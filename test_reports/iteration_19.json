@@ -1,0 +1,65 @@
+{
+  "summary": "Iteration-19 scope (two-email + optional file + international toggle) tested end-to-end. Backend contract fully verified via pytest (10/10 iter18-scope + 103/104 regression, 1 known razorpay-gate flake passing in isolation). Two-email flow architecture correct: Mongo doc now records email_status + admin_email_status INDEPENDENTLY with separate error/provider_id/sent_at fields (confirmed via live POST -> 10s wait -> doc inspection). Delegate + host emails fire ONCE per submission (BackgroundTasks added only after Mongo insert; 409 duplicate path never queues them). Optional-file contract: POST /api/presentations with upload_id='' returns 200 and file_name null; attached upload still saves to GridFS + Supabase Storage (storage_status='synced'). International toggle: intl=yes clears place/state server-side (even when sneakily filled) and persists in Mongo with empty strings; intl=no with empty place -> 422 'Please enter your place.'; intl='maybe' -> 422. Reg-number verification unchanged (yes+blank 422, yes+ZZZ999 422 exact message, yes+fr6xp3 -> 200 saves SICT27-FR6XP3). Duplicate case-insensitive email -> 409. Supabase mirror bug from iter18 (storage_path column) is FIXED: mirror_status now reaches 'synced'. UI (desktop 1440x900) verified: label 'Upload your presentation (optional)' without asterisk, hint 'Optional - one PDF, PPT or PPTX file, up to 100 MB', Yes-toggle disables place/state with placeholder 'Not required for international delegates' + clears a pre-filled place value, no-file + intl=yes submission reaches success screen. One MINOR UI bug found: success screen always renders 'Final file: (0.00 MB)' even when no file was attached. During live email verification, the managed proxy returned 429 Too Many Requests (expected after high test volume per playbook ~10/10min rate limit); the submission stayed intact and both email_status and admin_email_status were recorded 'failed' with the 429 error - matches the brief's protective-behavior contract.",
+  "pytest_regression": {
+    "total": 104, "passed": 103, "failed": 1,
+    "flaky": ["tests/test_public_payments_gate.py::TestCheckoutBlocked::test_checkout_still_works_without_public_origin (passes in isolation; same event-loop-bleed flake noted in iter-18 context)"],
+    "command": "cd /app/backend && ADMIN_EMAIL=admin-sink@example.com RESEND_API_KEY= python -m pytest tests/ -q",
+    "junit": "/app/test_reports/pytest/iter19_results.xml",
+    "duration_s": 156.0
+  },
+  "iter19_scope_tests": {
+    "file": "/app/backend/tests/test_iter18_presentation_scope.py",
+    "total": 10, "passed": 10, "failed": 0,
+    "covered": [
+      "blank upload_id -> 200 (optional file, file_name null)",
+      "unknown upload_id -> 404",
+      "intl=yes + empty place/state + no file -> 200",
+      "intl=no + empty place -> 422 'Please enter your place.'",
+      "intl=yes + sneakily filled place/state -> 200 and Mongo has place='' state=''",
+      "yes + blank number -> 422 'Please enter your SICT Registration Number.'",
+      "yes + short AB12 -> 422 format",
+      "yes + unknown ZZZ999 -> 422 exact 'doesn't exist' message",
+      "yes + lowercase fr6xp3 -> 200 (dup follow-up -> 409 confirms SICT27-FR6XP3 saved)",
+      "duplicate email different casing -> 409"
+    ]
+  },
+  "two_email_flow_live_check": {
+    "method": "Live POST /api/presentations (intl=yes, no file) via preview URL -> 10s sleep -> Mongo query",
+    "result_fields_present": ["email_status", "email_error", "email_provider_id", "email_sent_at", "admin_email_status", "admin_email_error", "admin_email_provider_id", "admin_email_sent_at"],
+    "observed": "both statuses = 'failed' with 429 Too Many Requests from the managed proxy (rate-limited due to high test volume today; architecture otherwise correct). storage_status=synced, mirror_status=synced.",
+    "once_per_submission": "confirmed by code review: server.py:1247 tasks.add_task(send_presentation_emails, sub.id) is only reached AFTER the insert_one succeeds; the DuplicateKeyError branch returns at line 1239 without queuing any email task. send_presentation_emails itself has no retry loop."
+  },
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "PresentationSubmit success screen", "issue": "Shows 'Final file: (0.00 MB)' with undefined filename when no file was attached. Should render the Final file line only when result.file_name is truthy.", "selector": "[data-testid=\"presentation-success\"]", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/test_reports/pytest/iter19_results.xml",
+    "/app/backend/tests/test_iter18_presentation_scope.py"
+  ],
+  "action_items": [
+    "(Minor) Conditionally render the 'Final file' line on the success screen only when result.file_name is present; current code at /app/frontend/src/pages/PresentationSubmit.js:203 renders 'Final file: (0.00 MB)' for no-attachment submissions."
+  ],
+  "critical_code_review_comments": [
+    "server.py still uses deprecated @app.on_event (pre-existing, low priority).",
+    "send_presentation_emails invokes the two sends sequentially with `await` inside one background task. That is fine for once-per-submission semantics, but a very slow delegate send will delay the host notification write. Consider asyncio.gather or two separate tasks.add_task(_one, ...) if ordering is not required.",
+    "The 429 rate-limit error is stored verbatim (incl. MDN URL) in email_error/admin_email_error - already truncated to 400 chars; acceptable."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iter18_presentation_scope.py (added place/state kwargs to _common_body; fixed Mongo client to load /app/backend/.env and use lowercase email key for lookup; 3 new intl cases + 1 clears-sneaky-values case)"
+  ],
+  "success_rate": {"backend": "99% (103/104 pytest, 1 known flake); 10/10 iter18-scope tests; two-email + international + optional-file contracts confirmed via live POST", "frontend": "Upload label + hint + intl toggle + place/state disable/clear + no-file intl submit verified on desktop 1440x900"},
+  "test_credentials": "SICT27-FR6XP3 (per /app/memory/test_credentials.md) used again - still valid",
+  "seed_data_creation": "Multiple TEST_iter18_*@example.com and TEST_ui_intl_*@example.com / TEST_email_pair_*@example.com presentations created (by submit tests). Rate-limited email sends left email_status=failed as expected.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "All iter19 backend + UI contracts pass. Only one LOW-priority UI tweak remains (hide 'Final file' line when no file). The managed-email proxy was hitting 429 after today's dense tests - wait 10+ minutes before any further live-send checks or expect the brief's documented 'failed-and-logged' behavior. The test_public_payments_gate flake is the pre-existing event-loop-bleed one that passes in isolation.",
+  "rca_of_the_issue": "Not applicable - iter18's storage_path mirror bug was fixed by main agent (confirmed storage_path column present in PresentationRow /app/backend/models.py:79 and mirror_status now reaches 'synced' for new submissions). The only remaining item is cosmetic (success-screen Final file line)."
+}

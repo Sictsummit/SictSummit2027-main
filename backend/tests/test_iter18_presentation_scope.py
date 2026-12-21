@@ -18,14 +18,14 @@ def _rand_email():
     return f"TEST_iter18_{uuid.uuid4().hex[:8]}@example.com"
 
 
-def _common_body(email, upload_id, registered="not_yet", registration_number="", international="no"):
+def _common_body(email, upload_id, registered="not_yet", registration_number="", international="no", place="TEST City", state="Kerala"):
     return {
         "email": email,
         "full_name": "TEST User",
         "designation": "Consultant",
         "hospital": "TEST Hospital",
-        "place": "TEST City",
-        "state": "Kerala",
+        "place": place,
+        "state": state,
         "mobile": "9999999901",
         "whatsapp": "9999999901",
         "registered": registered,
@@ -84,8 +84,11 @@ class TestFileOptional:
         r = requests.post(f"{API}/presentations", json=body, timeout=20)
         assert r.status_code == 200, r.text
         import pymongo
-        c = pymongo.MongoClient(os.environ["MONGO_URL"])[os.environ.get("DB_NAME", "sict_summit")]
-        doc = c.presentations.find_one({"email": email}, {"place": 1, "state": 1, "international": 1})
+        from pathlib import Path
+        from dotenv import load_dotenv
+        load_dotenv(Path(__file__).resolve().parents[1] / ".env")
+        c = pymongo.MongoClient(os.environ["MONGO_URL"])[os.environ["DB_NAME"]]
+        doc = c.presentations.find_one({"email": email.lower()}, {"place": 1, "state": 1, "international": 1})
         assert doc["international"] == "yes"
         assert doc["place"] == "" and doc["state"] == ""
 

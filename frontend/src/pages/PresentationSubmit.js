@@ -200,7 +200,9 @@ export default function PresentationSubmit() {
             </p>
             <div className="mx-auto mt-6 max-w-md rounded-xl bg-white p-4 text-left text-sm text-slate-600 shadow-sm">
               <p><strong>Presentation:</strong> {result.presentation_title}</p>
-              <p className="mt-1"><strong>Final file:</strong> {result.file_name} ({(result.file_size / 1024 / 1024).toFixed(2)} MB)</p>
+              {result.file_name && (
+                <p className="mt-1"><strong>Final file:</strong> {result.file_name} ({(result.file_size / 1024 / 1024).toFixed(2)} MB)</p>
+              )}
             </div>
           </motion.div>
         </main>
