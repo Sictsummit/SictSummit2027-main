@@ -7,19 +7,15 @@ Verifies:
 - Repeated /verify calls return the SAME pass_id (idempotent - no duplicates)
 - A tampered/failed /verify leaves pass_id None and registration pending_payment
 """
-import os
 import re
+import sys
 import uuid
 from pathlib import Path
 
-import sys
-from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import pytest
 import requests
-
-from payments import pay, API  # noqa: E402
+from payments import API, pay
 
 
 def _make_reg():

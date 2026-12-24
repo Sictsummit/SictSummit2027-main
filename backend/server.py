@@ -1,6 +1,7 @@
 import asyncio
 import hashlib
 import hmac
+import json
 import logging
 import os
 import random
@@ -290,6 +291,28 @@ async def post_registration_tasks(reg_id: str, send_emails: bool = False) -> Non
             logger.warning("Supabase mirror skipped for %s (unavailable?)", reg.pass_id)
     except Exception:
         logger.exception("Background registration tasks failed for %s", reg_id)
+
+
+async def confirm_paid_registration(reg_id: str, tasks: BackgroundTasks, payment_id: str,
+                                    payment_method: str | None = None) -> dict:
+    """THE single confirmation core shared by the checkout callback (/verify),
+    the Razorpay webhook and the reconciliation pass. Idempotent: a confirmed
+    registration keeps its original Event Registration ID, its payment
+    reference is never overwritten and its emails are never re-queued."""
+    reg = await get_reg(reg_id)
+    if reg.status == "confirmed":
+        return {"confirmed": False, "already_confirmed": True,
+                "pass_id": reg.pass_id, "registration": reg}
+    update = {"status": "confirmed", "payment_id": payment_id,
+              "payment_mode": "razorpay", "pass_id": reg.pass_id or make_pass_id(),
+              "last_error": None, "updated_at": now_iso()}
+    if payment_method:
+        update["payment_method"] = payment_method
+    await write_confirmation(reg_id, update)
+    confirmed = await get_reg(reg_id)
+    tasks.add_task(post_registration_tasks, reg_id, True)
+    return {"confirmed": True, "already_confirmed": False,
+            "pass_id": confirmed.pass_id, "registration": confirmed}
 
 
 app = FastAPI()
@@ -685,9 +708,7 @@ async def verify_payment(reg_id: str, body: VerifyBody, tasks: BackgroundTasks, 
     if not hmac.compare_digest(expected, body.razorpay_signature):
         raise HTTPException(status_code=400, detail="Payment signature verification failed")
 
-    update = {"status": "confirmed", "payment_id": body.razorpay_payment_id,
-              "payment_mode": "razorpay", "pass_id": reg.pass_id or make_pass_id(),
-              "last_error": None, "updated_at": now_iso()}
+    update = {"payment_id": body.razorpay_payment_id}
     payment_state = None
     with suppress(Exception):
         # fetch the payment to confirm capture + order ownership; unresolvable
@@ -699,12 +720,12 @@ async def verify_payment(reg_id: str, body: VerifyBody, tasks: BackgroundTasks, 
             raise HTTPException(status_code=400, detail="Payment does not belong to this order. Please contact the organizing committee.")
         if payment_state.get("status") != "captured":
             raise HTTPException(status_code=409, detail="We're verifying your payment. Please check back in a moment.")
-        method_label = {"upi": "UPI", "card": "Card", "netbanking": "Net Banking",
-                        "wallet": "Wallet", "emi": "EMI"}.get((payment_state.get("method") or "").lower())
-        if method_label:
-            update["payment_method"] = method_label
-    await write_confirmation(reg.id, update)
-    return await get_reg(reg_id)
+        update["payment_method"] = {"upi": "UPI", "card": "Card", "netbanking": "Net Banking",
+                                    "wallet": "Wallet", "emi": "EMI"}.get((payment_state.get("method") or "").lower())
+    # the same confirmation core as the Razorpay webhook: one SICT27 ID,
+    # exactly once, then the delegate + admin emails
+    result = await confirm_paid_registration(reg.id, tasks, update["payment_id"], update.get("payment_method"))
+    return result["registration"]
 
 
 @api_router.post("/registrations/{reg_id}/test-pay", response_model=Registration)
@@ -738,6 +759,118 @@ async def test_pay(reg_id: str, body: TestPayBody, tasks: BackgroundTasks, reque
     return await get_reg(reg_id)
 
 
+@api_router.post("/webhooks/razorpay")
+async def razorpay_webhook(request: Request, tasks: BackgroundTasks):
+    """Server-to-server payment confirmation (Razorpay webhook) - the safety
+    net for delegates whose browser never returns to the site after a
+    successful payment. On payment.captured the SAME confirmation core used by
+    /verify issues the SICT27 ID exactly once and queues the confirmation
+    emails. The X-Razorpay-Signature header (HMAC-SHA256 of the raw body with
+    RAZORPAY_WEBHOOK_SECRET) is verified before anything else; an unconfigured
+    secret rejects with 503 so Razorpay retries once it is set. Delayed or
+    repeated deliveries are naturally idempotent."""
+    raw = await request.body()
+    secret = (os.environ.get("RAZORPAY_WEBHOOK_SECRET") or "").strip()
+    if not secret:
+        logger.error("Razorpay webhook rejected: RAZORPAY_WEBHOOK_SECRET is not configured")
+        raise HTTPException(status_code=503, detail="Webhook secret not configured")
+    signature = request.headers.get("x-razorpay-signature") or ""
+    expected = hmac.new(secret.encode(), raw, hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(expected, signature):
+        logger.warning("Razorpay webhook rejected: invalid signature")
+        raise HTTPException(status_code=400, detail="Invalid webhook signature")
+    try:
+        event = json.loads(raw or b"{}")
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid webhook payload")
+    event_type = event.get("event") or ""
+    if event_type != "payment.captured":
+        return {"status": "ignored", "event": event_type}
+    payment = ((event.get("payload") or {}).get("payment") or {}).get("entity") or {}
+    order_id = payment.get("order_id")
+    payment_id = payment.get("id")
+    if not order_id or not payment_id:
+        return {"status": "ignored", "event": event_type, "reason": "missing order/payment id"}
+    doc = await db.registrations.find_one({"razorpay_order_id": order_id})
+    if not doc:
+        logger.warning("Razorpay webhook %s for unknown order %s - acknowledged", event_type, order_id)
+        return {"status": "ignored", "reason": "unknown order"}
+    reg = reg_from_doc(doc)
+    if reg.status == "confirmed":
+        return {"status": "already_confirmed", "registration_id": reg.pass_id}
+    # cross-check the captured amount/currency against the stored order
+    if payment.get("amount") != reg.fee_amount or (payment.get("currency") or reg.currency) != reg.currency:
+        logger.error("Razorpay webhook amount/currency mismatch for %s (order %s): gateway %s %s vs stored %s %s",
+                     reg.id, order_id, payment.get("amount"), payment.get("currency"), reg.fee_amount, reg.currency)
+        return {"status": "ignored", "reason": "amount mismatch"}
+    method_label = {"upi": "UPI", "card": "Card", "netbanking": "Net Banking",
+                    "wallet": "Wallet", "emi": "EMI"}.get((payment.get("method") or "").lower())
+    result = await confirm_paid_registration(reg.id, tasks, payment_id, method_label)
+    logger.info("Razorpay webhook confirmed %s (%s) via payment %s", result["pass_id"], reg.email, payment_id)
+    return {"status": "confirmed" if result["confirmed"] else "already_confirmed",
+            "registration_id": result["pass_id"]}
+
+
+@api_router.post("/admin/reconcile-payments")
+async def reconcile_payments(request: Request, tasks: BackgroundTasks, dry_run: bool = False):
+    """Repair pass for paid-but-unconfirmed registrations (e.g. payments that
+    completed while the delegate's browser never reached /verify and no
+    webhook was yet configured). Every pending registration with a Razorpay
+    order is re-verified DIRECTLY with Razorpay (order payments; a captured
+    payment whose amount AND currency match the stored fee). A captured
+    payment marks the ORIGINAL record confirmed, issues its SICT27 ID exactly
+    once (existing IDs are always preserved) and queues the confirmation
+    emails - no delegate is ever asked to pay again. Requires ADMIN_TOKEN via
+    X-Admin-Token; ?dry_run=true lists what would be repaired."""
+    expected = (os.environ.get("ADMIN_TOKEN") or "").strip()
+    supplied = (request.headers.get("x-admin-token") or "").strip()
+    if not expected or not supplied or not hmac.compare_digest(supplied, expected):
+        raise HTTPException(status_code=403, detail="Admin token required")
+    if payment_mode() != "razorpay":
+        return {"error": "Razorpay is not configured on this backend", "checked": 0, "repaired": 0, "results": []}
+    rc = razorpay_client()
+    results, checked, repaired = [], 0, 0
+    query = {"status": {"$ne": "confirmed"}, "razorpay_order_id": {"$nin": [None, ""]}}
+    async for doc in db.registrations.find(query, {"_id": 0}):
+        checked += 1
+        reg = reg_from_doc(doc)
+        entry = {"id": reg.id, "registration_id": reg.pass_id, "email": reg.email,
+                 "order_id": reg.razorpay_order_id, "record_status": reg.status}
+        payments = None
+        with suppress(Exception):
+            payments = rc.order.payments(reg.razorpay_order_id)
+        if isinstance(payments, dict):
+            payments = payments.get("items") or []
+        captured = [p for p in (payments or [])
+                    if (p.get("status") or "").lower() == "captured"
+                    and p.get("order_id") == reg.razorpay_order_id]
+        if not captured:
+            entry["result"] = "still_pending"
+            results.append(entry)
+            continue
+        payment = next((p for p in captured if p.get("id") == doc.get("payment_id")), captured[0])
+        if payment.get("amount") != reg.fee_amount or (payment.get("currency") or reg.currency) != reg.currency:
+            entry["result"] = "amount_mismatch"
+            entry["detail"] = (f"gateway {payment.get('amount')} {payment.get('currency')} "
+                               f"vs stored {reg.fee_amount} {reg.currency}")
+            results.append(entry)
+            continue
+        if dry_run:
+            entry["result"] = "would_confirm"
+            entry["gateway_payment_id"] = payment.get("id")
+            results.append(entry)
+            continue
+        method_label = {"upi": "UPI", "card": "Card", "netbanking": "Net Banking",
+                        "wallet": "Wallet", "emi": "EMI"}.get((payment.get("method") or "").lower())
+        result = await confirm_paid_registration(reg.id, tasks, payment.get("id"), method_label)
+        repaired += 1
+        entry.update({"result": "confirmed", "registration_id": result["pass_id"],
+                      "gateway_payment_id": payment.get("id")})
+        refreshed = await get_reg(reg.id)
+        with suppress(Exception):
+            await upsert_registration(refreshed, pricing_for_reg(refreshed))
+        results.append(entry)
+    return {"checked": checked, "repaired": repaired, "results": results}
 @api_router.post("/admin/retry-emails")
 async def retry_emails(request: Request, dry_run: bool = False):
     """Re-deliver the delegate confirmation and/or the admin notification for
@@ -801,6 +934,85 @@ async def retry_emails(request: Request, dry_run: bool = False):
         except Exception as exc:
             logger.error("Presentation storage retry failed for %s: %s", doc.get("id"), exc)
     return {"dry_run": dry_run, "processed": processed, "presentations_remirrored": presentations_remirrored, "presentations_storage_resynced": presentations_restored, "results": results}
+
+
+_PRESENTATION_EMAILS = {
+    "delegate": {"status": "email_status", "error": "email_error",
+                 "provider_id": "email_provider_id", "sent_at": "email_sent_at"},
+    "host": {"status": "admin_email_status", "error": "admin_email_error",
+             "provider_id": "admin_email_provider_id", "sent_at": "admin_email_sent_at"},
+}
+
+
+async def _deliver_presentation_email(doc: dict, kind: str) -> str:
+    """Re-deliver ONE presentation email (kind: 'delegate' or 'host') exactly
+    once via an atomic status claim. Only pending/failed emails are claimed -
+    anything already accepted by the provider can never be resent."""
+    f = _PRESENTATION_EMAILS[kind]
+    cutoff = (datetime.now(timezone.utc) - timedelta(minutes=_EMAIL_CLAIM_CUTOFF_MIN)).isoformat()
+    claimed = await db.presentations.find_one_and_update(
+        {"id": doc["id"], "$or": [
+            {f["status"]: {"$in": ["pending", "failed"]}},
+            {f["status"]: "sending", "$or": [
+                {f["sent_at"]: None}, {f["sent_at"]: {"$lt": cutoff}}]}]},
+        {"$set": {f["status"]: "sending"}}, {"_id": 0})
+    if not claimed:
+        return doc.get(f["status"]) or "sent"
+    sub = dict(claimed)
+    if kind == "delegate":
+        to, send_kind, reply_to = sub["email"], "delegate", emailer.ADMIN_EMAIL
+        subject = emailer.presentation_delegate_subject(sub)
+        html = emailer.presentation_delegate_html(sub)
+    else:
+        to, send_kind, reply_to = emailer.ADMIN_EMAIL, "admin", None
+        subject = emailer.presentation_host_subject(sub)
+        html = emailer.presentation_host_html(sub)
+    update = {f["status"]: "sent", f["error"]: None, f["sent_at"]: now_iso()}
+    try:
+        update[f["provider_id"]] = await emailer.send_email(
+            to=to, subject=subject, html=html, kind=send_kind, reply_to=reply_to)
+    except Exception as exc:
+        logger.error("Presentation %s email retry failed for %s: %s", kind, doc.get("id"), exc)
+        update = {f["status"]: "failed", f["error"]: str(exc)[:400], f["sent_at"]: now_iso()}
+    await db.presentations.update_one({"id": doc["id"]}, {"$set": update})
+    return update[f["status"]]
+
+
+@api_router.post("/admin/retry-presentation-emails")
+async def retry_presentation_emails(request: Request, dry_run: bool = False):
+    """Targeted re-delivery of the presentation submission emails: the
+    delegate confirmation and the host notification to sictsummit@gmail.com
+    are retried INDEPENDENTLY for submissions where that email is pending or
+    failed; anything already accepted by the provider (sent) is skipped, so
+    retries can never duplicate an email. Requires ADMIN_TOKEN via
+    X-Admin-Token; ?dry_run=true lists what would be retried."""
+    expected = (os.environ.get("ADMIN_TOKEN") or "").strip()
+    supplied = (request.headers.get("x-admin-token") or "").strip()
+    if not expected or not supplied or not hmac.compare_digest(supplied, expected):
+        raise HTTPException(status_code=403, detail="Admin token required")
+    from database import upsert_presentation
+    results, processed = [], 0
+    async for doc in db.presentations.find({"$or": [
+            {"email_status": {"$in": ["pending", "failed"]}},
+            {"admin_email_status": {"$in": ["pending", "failed"]}}]}, {"_id": 0}):
+        entry = {"id": doc.get("id"), "email": doc.get("email"),
+                 "presentation_title": (doc.get("presentation_title") or "")[:80]}
+        would = {"delegate": doc.get("email_status") != "sent",
+                 "host": doc.get("admin_email_status") != "sent"}
+        if dry_run:
+            entry["would_retry"] = would
+            results.append(entry)
+            continue
+        for kind, due in would.items():
+            if due:
+                entry[f"{kind}_status"] = await _deliver_presentation_email(doc, kind)
+        processed += 1
+        with suppress(Exception):
+            fresh = await db.presentations.find_one({"id": doc["id"]}, {"_id": 0})
+            if fresh:
+                await upsert_presentation(fresh)
+        results.append(entry)
+    return {"dry_run": dry_run, "processed": processed, "results": results}
 
 
 # ---------- Scientific presentation submissions ----------
