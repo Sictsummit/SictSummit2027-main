@@ -1,0 +1,21 @@
+{
+  "summary": "Verified the new required 'Salutation' feature on /submit-presentation end-to-end. Backend pytest suite test_salutation.py (13 tests) all pass covering validation (missing/blank/off-list -> 422 'Please choose a salutation.'), whitespace trimming, all 5 accepted options, Mongo+Supabase persistence, admin API echo, admin token requirement, delegate greeting, host email salutation row, and legacy row fallback. UI (Playwright) confirmed: field renders directly above Full Name, placeholder 'Choose a salutation', option order ['Mr.','Ms.','Mrs.','Dr.','Prof.'], required asterisk present, submit with empty salutation shows below-field error 'Please choose a salutation' and does NOT call the API, no horizontal overflow at 390x844. Live UI submission with salutation='Prof.' succeeded end-to-end -> verified Mongo presentations row, Supabase presentation_submissions mirror row (same id), and GET /api/admin/presentations all returned salutation='Prof.' with full_name='TEST UI Salut Rao'. Test data was cleaned up from both stores.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": [
+    "/app/backend/tests/test_salutation.py",
+    "/app/test_reports/pytest/salutation_results.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "server.py still uses deprecated @app.on_event('startup'/'shutdown'); switch to FastAPI lifespan handlers (non-blocking)."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "100% (13/13 salutation pytest)", "frontend": "100% (all UI assertions + live E2E)"},
+  "test_credentials": "ADMIN_TOKEN=sict-preview-admin-token via X-Admin-Token header. No user auth required.",
+  "seed_data_creation": "Submitted TEST_ui_salut_<uuid>@example.com with salutation 'Prof.' via UI; deleted the record from Mongo presentations and Supabase presentation_submissions after verification.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Salutation feature (iteration 20) is fully verified across UI, API, Mongo, Supabase and admin endpoint. Email delivery to *.example.com remains intentionally blocked by the managed proxy (not a defect). Admin token header X-Admin-Token with value 'sict-preview-admin-token'.",
+  "rca of the issue": "N/A - no defect found."
+}
