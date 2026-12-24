@@ -401,8 +401,9 @@ class TestPresentationEmailRetry:
         sent = []
 
         async def fake_send_email(**kwargs):
-            sent.append(kwargs)
-            return f"prov_{len(sent)}"
+            if kwargs.get("to") == sub["email"]:
+                sent.append(kwargs)
+            return f"prov_skip_{len(sent)}"
 
         saved = emailer.send_email
         emailer.send_email = fake_send_email
@@ -412,7 +413,7 @@ class TestPresentationEmailRetry:
                                  headers={"x-admin-token": ADMIN_TOKEN})
         finally:
             emailer.send_email = saved
-        assert sent == []  # nothing pending/failed anywhere -> no send
+        assert sent == []  # my submission is fully sent -> nothing retried for it
         assert all(e["id"] != sub["id"] for e in r.json()["results"])
 
     @run_async

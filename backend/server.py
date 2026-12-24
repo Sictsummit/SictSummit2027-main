@@ -1030,6 +1030,9 @@ PRESENTATION_DUPLICATE_MESSAGE = (
     "Please contact the Scientific Committee if you need to make a change."
 )
 
+# required salutation choices, shown in this exact order on the form
+SALUTATIONS = ("Mr.", "Ms.", "Mrs.", "Dr.", "Prof.")
+
 
 class PresentationFile(BaseModel):
     file_name: str = Field(min_length=3, max_length=200)
@@ -1041,6 +1044,7 @@ class PresentationFile(BaseModel):
 class Presentation(BaseModel):
     id: str = Field(default_factory=lambda: uuid.uuid4().hex)
     email: EmailStr
+    salutation: str = ""  # legacy submissions (pre-salutation) keep the submitted name as-is
     full_name: str = Field(min_length=3, max_length=120)
     designation: str = Field(min_length=2, max_length=120)
     hospital: str = Field(min_length=2, max_length=160)
@@ -1091,6 +1095,7 @@ class Presentation(BaseModel):
 
 class PresentationCreate(BaseModel):
     email: EmailStr
+    salutation: str = ""
     full_name: str = Field(min_length=3, max_length=120)
     designation: str = Field(min_length=2, max_length=120)
     hospital: str = Field(min_length=2, max_length=160)
@@ -1146,6 +1151,10 @@ class PresentationCreate(BaseModel):
 
     @model_validator(mode="after")
     def apply_international_and_registration_rules(self):
+        # a salutation MUST be chosen explicitly from the list
+        if (self.salutation or "").strip() not in SALUTATIONS:
+            raise ValueError("Please choose a salutation.")
+        self.salutation = self.salutation.strip()
         # international delegates skip State and Place (values cleared);
         # everyone else must provide both
         if self.international == "yes":
@@ -1430,7 +1439,8 @@ async def submit_presentation(body: PresentationCreate, tasks: BackgroundTasks):
     sub_id = uuid.uuid4().hex
     sub = Presentation(
         id=sub_id,
-        email=body.email, full_name=body.full_name, designation=body.designation,
+        email=body.email, salutation=body.salutation.strip(), full_name=body.full_name,
+        designation=body.designation,
         hospital=body.hospital, place=body.place, state=body.state,
         mobile=body.mobile, whatsapp=body.whatsapp, registered=body.registered,
         registration_number=registration_number,

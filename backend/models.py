@@ -60,6 +60,7 @@ class PresentationRow(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
     email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
+    salutation: Mapped[str] = mapped_column(String(10), default="")
     full_name: Mapped[str] = mapped_column(String(120))
     designation: Mapped[str] = mapped_column(String(120))
     hospital: Mapped[str] = mapped_column(String(160))

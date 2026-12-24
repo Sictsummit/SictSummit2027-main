@@ -467,6 +467,14 @@ def admin_email_html(reg, pricing: dict) -> str:
 
 
 
+def _presentation_display_name(sub: dict) -> str:
+    """Salutation + name when one was chosen; legacy submissions (no salutation)
+    show the name exactly as originally submitted."""
+    sal = str(sub.get("salutation") or "").strip()
+    name = str(sub.get("full_name") or "")
+    return f"{sal} {name}".strip()
+
+
 def presentation_delegate_subject(sub: dict) -> str:
     return f"Presentation received - SICT National Summit 2027 - {escape(sub.get('presentation_title', '')[:80])}"
 
@@ -476,8 +484,9 @@ def presentation_delegate_html(sub: dict) -> str:
     if sub.get("file"):
         file_line = (f'<tr><td style="padding:8px 12px;border-bottom:1px solid #e2e8f0;color:#475569;font-size:14px">Uploaded File</td>'
                      f'<td style="padding:8px 12px;border-bottom:1px solid #e2e8f0;color:#0f172a;font-size:14px;font-weight:600">{escape(sub["file"]["file_name"])} ({round(sub["file"]["size"] / 1024 / 1024, 2)} MB)</td></tr>')
+    greeting = f"Dear {_presentation_display_name(sub)},"
     return f"""<html><body style="font-family:Arial,Helvetica,sans-serif;background:#f8fafc;padding:24px;margin:0">
-<p style="color:#0f172a;font-size:15px">Dear {escape(sub['full_name'])},</p>
+<p style="color:#0f172a;font-size:15px">{greeting}</p>
 <p style="color:#0f172a;font-size:15px">Thank you - your scientific presentation has been received for the <strong>SICT National Summit 2027</strong> (29-31 January 2027, Hotel Fortune Murali Park, Vijayawada, Andhra Pradesh).</p>
 <p style="color:#0f172a;font-size:15px">The Scientific Committee will review your presentation and contact you. For any change, write to <strong>sictsummit@gmail.com</strong>.</p>
 <table style="border-collapse:collapse;min-width:320px;margin:16px 0;background:#ffffff;border:1px solid #e2e8f0">
@@ -502,7 +511,8 @@ def presentation_host_html(sub: dict) -> str:
         f'<tr><td style="padding:8px 12px;border-bottom:1px solid #e2e8f0;color:#475569;font-size:14px">{escape(k)}</td>'
         f'<td style="padding:8px 12px;border-bottom:1px solid #e2e8f0;color:#0f172a;font-size:14px;font-weight:600">{escape(str(v))}</td></tr>'
         for k, v in (
-            ("Full Name", sub["full_name"]),
+            ("Full Name", _presentation_display_name(sub)),
+            ("Salutation", sub.get("salutation") or "-"),
             ("Email Address", sub["email"]),
             ("Mobile Number", sub["mobile"]),
             ("WhatsApp Number", sub["whatsapp"]),

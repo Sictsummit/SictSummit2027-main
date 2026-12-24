@@ -142,6 +142,7 @@ async def upsert_presentation(sub) -> bool:
         fields = {
             "id": sub["id"],
             "email": sub["email"],
+            "salutation": sub.get("salutation") or "",
             "full_name": sub["full_name"],
             "designation": sub["designation"],
             "hospital": sub["hospital"],

@@ -18,9 +18,10 @@ def _rand_email():
     return f"TEST_iter18_{uuid.uuid4().hex[:8]}@example.com"
 
 
-def _common_body(email, upload_id, registered="not_yet", registration_number="", international="no", place="TEST City", state="Kerala"):
+def _common_body(email, upload_id, registered="not_yet", registration_number="", international="no", place="TEST City", state="Kerala", salutation="Dr."):
     return {
         "email": email,
+        "salutation": salutation,
         "full_name": "TEST User",
         "designation": "Consultant",
         "hospital": "TEST Hospital",

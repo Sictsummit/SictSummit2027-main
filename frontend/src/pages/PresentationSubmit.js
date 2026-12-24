@@ -36,6 +36,7 @@ const SelectWrap = ({ testid, value, children, ...rest }) => (
 
 const MAX_BYTES = 100 * 1024 * 1024;
 const ALLOWED_EXT = ["pdf", "ppt", "pptx"];
+const SALUTATIONS = ["Mr.", "Ms.", "Mrs.", "Dr.", "Prof."];
 const CONTACT_PHONES = ["+91 7729111222", "+91 9666543885", "+91 9885330605"];
 
 const friendly = (e) => {
@@ -92,6 +93,7 @@ export default function PresentationSubmit() {
     formState: { errors },
   } = useForm({ mode: "onBlur" });
   const stateValue = watch("state");
+  const salutationValue = watch("salutation");
 
   const [registeredError, setRegisteredError] = useState(null);
   const [internationalError, setInternationalError] = useState(null);
@@ -142,6 +144,7 @@ export default function PresentationSubmit() {
       }
       const res = await submitPresentation({
         email: v.email.trim().toLowerCase(),
+        salutation: v.salutation,
         full_name: v.full_name.trim(),
         designation: v.designation.trim(),
         hospital: v.hospital.trim(),
@@ -275,6 +278,13 @@ export default function PresentationSubmit() {
                   className={inputCls}
                   {...register("email", { required: "Email address is required", pattern: { value: /^[^\s@]+@[^\s@]+\.[^\s@]+$/, message: "Enter a valid email address" } })}
                 />
+              </Field>
+              <Field label="Salutation" error={errors.salutation}>
+                <SelectWrap testid="presentation-input-salutation" value={salutationValue}
+                  {...register("salutation", { required: "Please choose a salutation" })}>
+                  <option value="">Choose a salutation</option>
+                  {SALUTATIONS.map((s) => <option key={s} value={s}>{s}</option>)}
+                </SelectWrap>
               </Field>
               <div className="mt-5 grid gap-5 sm:grid-cols-2">
                 <Field label="Full Name" error={errors.full_name}>
